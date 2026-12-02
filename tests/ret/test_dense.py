@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from rag.rep.embed import FakeEmbedder
 from rag.ret.retrieve import DenseIndex
 from rag.schema import Chunk
 
@@ -37,8 +38,22 @@ def test_empty_index_and_large_or_nonpositive_k():
     empty = DenseIndex.build([], np.empty((0, 2), dtype=np.float32), "test-model")
     query = np.array([1.0, 0.0], dtype=np.float32)
     assert empty.search(query, k=3) == []
-    assert len(index().search(query, k=10)) == 3
+    assert [hit.chunk.chunk_id for hit in index().search(query, k=10)] == [
+        chunk(2).chunk_id,
+        chunk(1).chunk_id,
+        chunk(3).chunk_id,
+    ]
     assert index().search(query, k=0) == []
+
+
+def test_search_with_fake_embedder_vectors():
+    embedder = FakeEmbedder()
+    chunks = [chunk(1), chunk(2)]
+    vectors = embedder.embed(["revenue from operations", "standalone profit"], "passage")
+    query = embedder.embed(["revenue from operations"], "query")[0]
+    hits = DenseIndex.build(chunks, vectors, embedder.model_name).search(query, k=2)
+    assert hits[0].chunk == chunks[0]
+    assert hits[0].score == pytest.approx(1.0)
 
 
 def test_ties_use_smaller_chunk_index_even_at_cutoff():
