@@ -133,3 +133,10 @@ def test_stopwords_are_exact_list():
 
 def test_unknown_punctuation():
     assert tokenize("profit---growth!!!") == ["profit", "growth"]
+
+
+def test_nltk_stopword_removal():
+    assert tokenize(
+        "the company reported growth from its operations",
+        remove_stopwords=True,
+    ) == ["company", "reported", "growth", "operations"]

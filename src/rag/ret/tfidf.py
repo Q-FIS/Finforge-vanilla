@@ -15,26 +15,11 @@ import re
 from collections import Counter
 
 import numpy as np
+from nltk.corpus import stopwords
 
 from rag.schema import Chunk, Hit
 
-_STOPWORDS = {
-    "the",
-    "of",
-    "and",
-    "a",
-    "an",
-    "in",
-    "to",
-    "for",
-    "was",
-    "is",
-    "on",
-    "by",
-    "with",
-    "as",
-    "at",
-}
+_STOPWORDS = set(stopwords.words("english"))
 
 _TOKEN_PATTERN = (
     r"\d{4}-\d{2}"
