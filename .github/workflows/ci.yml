@@ -19,6 +19,8 @@ jobs:
         run: uv run ruff format --check
       - name: Lint
         run: uv run ruff check
+      - name: Download NLTK stopwords
+        run: uv run python -m nltk.downloader stopwords
       - name: Tests
         run: uv run pytest
       - name: Pipeline smoke run (fake embedder + fake LLM)
