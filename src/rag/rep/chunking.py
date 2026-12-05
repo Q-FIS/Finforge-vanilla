@@ -11,7 +11,7 @@ Rules every chunker must follow:
 - no chunk has more tokens than chunk_limit(model, passage_prefix);
 - the same input always gives the same chunk ids.
 
-STUB: right now every chunker makes one chunk per page.
+STUB: "sentence" and "section" still make one chunk per page (REP-06, REP-08).
 """
 
 from bisect import bisect_right
