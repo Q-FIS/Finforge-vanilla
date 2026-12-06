@@ -23,7 +23,15 @@ def extract_filters(question: str, registry: dict[str, RegistryEntry]) -> Filter
 
 def allowed_mask(chunks: list[Chunk], filters: Filters) -> np.ndarray:
     """One True/False per chunk: True if the chunk matches every filter."""
-    return np.ones(len(chunks), dtype=bool)  # STUB(RET-09): everything allowed
+    mask = np.ones(len(chunks), dtype=bool)
+    for i, chunk in enumerate(chunks):
+        if filters.company is not None and chunk.company != filters.company:
+            mask[i] = False
+        if filters.fy is not None and chunk.fy != filters.fy:
+            mask[i] = False
+        if filters.basis is not None and chunk.basis != filters.basis:
+            mask[i] = False
+    return mask
 
 
 def dedupe(hits: list[Hit]) -> list[Hit]:
