@@ -16,10 +16,8 @@ STUB: right now every chunker makes one chunk per page.
 
 from __future__ import annotations
 
-import re
-
 from rag.config import ChunkConfig, EmbedConfig
-from rag.rep.tokens import count_tokens
+from rag.rep.tokens import chunk_limit, count_tokens, token_offsets
 from rag.schema import Chunk, Document
 
 
@@ -38,8 +36,109 @@ def chunk_fixed(doc: Document, cfg: ChunkConfig, embed: EmbedConfig) -> list[Chu
 
 
 def chunk_sentences(doc: Document, cfg: ChunkConfig, embed: EmbedConfig) -> list[Chunk]:
-    """Whole sentences packed up to the limit, never cutting a sentence."""
-    return one_chunk_per_page(doc, "sentence", embed)  # STUB(REP-06)
+    """Pack whole sentences into chunks with sentence-level overlap."""
+
+    # Build full text and page positions, reusing REP-05's approach.
+    full_text = ""
+    page_starts = []
+
+    for page in doc.pages:
+        if page.status != "ok" or not page.text:
+            continue
+
+        if full_text:
+            full_text += "\n\n"
+
+        page_starts.append((len(full_text), page.page))
+        full_text += page.text
+
+    if not full_text:
+        return []
+
+    limit = chunk_limit(embed.model, embed.passage_prefix)
+    sentences = split_sentences(full_text)
+
+    chunks = []
+    i = 0
+
+    while i < len(sentences):
+        start_index = i
+        start = sentences[i][0]
+        end = sentences[i][1]
+
+        # Handle a sentence that exceeds the token limit.
+        if count_tokens(full_text[start:end] + embed.passage_prefix, embed.model) > limit:
+            import logging
+
+            logging.warning("Sentence exceeds chunk limit: %.50s", full_text[start:end])
+
+            offsets = token_offsets(full_text[start:end], embed.model)
+            for j in range(0, len(offsets), limit):
+                window_start = start + offsets[j][0]
+                window_end = start + offsets[min(j + limit, len(offsets)) - 1][1]
+
+                text = full_text[window_start:window_end]
+                page_start = next(
+                    page for page_pos, page in reversed(page_starts) if page_pos <= window_start
+                )
+                page_end = next(
+                    page for page_pos, page in reversed(page_starts) if page_pos < window_end
+                )
+
+                chunks.append(
+                    Chunk(
+                        chunk_id=f"{doc.doc_id}:p{page_start}:c{len(chunks):04d}",
+                        doc_id=doc.doc_id,
+                        text=text,
+                        page_start=page_start,
+                        page_end=page_end,
+                        n_tokens=count_tokens(text + embed.passage_prefix, embed.model),
+                        chunker="sentence",
+                    )
+                )
+
+            i += 1
+            continue
+
+        # Add sentences while the token limit is not exceeded.
+        while i + 1 < len(sentences):
+            candidate_end = sentences[i + 1][1]
+            candidate = full_text[start:candidate_end]
+
+            if count_tokens(candidate + embed.passage_prefix, embed.model) > limit:
+                break
+
+            i += 1
+            end = candidate_end
+
+        # Determine which pages contribute to this chunk.
+        pages = [page for page_start, page in page_starts if page_start < end]
+
+        page_start = next(page for page_start, page in reversed(page_starts) if page_start <= start)
+        page_end = pages[-1]
+
+        text = full_text[start:end]
+
+        chunks.append(
+            Chunk(
+                chunk_id=f"{doc.doc_id}:p{page_start}:c{len(chunks):04d}",
+                doc_id=doc.doc_id,
+                text=text,
+                page_start=page_start,
+                page_end=page_end,
+                n_tokens=count_tokens(text + embed.passage_prefix, embed.model),
+                chunker="sentence",
+            )
+        )
+
+        # Done if this chunk already reached the last sentence.
+        if i == len(sentences) - 1:
+            break
+
+        # Move forward, retaining the requested sentence overlap.
+        i = max(start_index + 1, i + 1 - cfg.overlap_sentences)
+
+    return chunks
 
 
 def chunk_sections(doc: Document, cfg: ChunkConfig, embed: EmbedConfig) -> list[Chunk]:
@@ -158,9 +257,8 @@ def split_sentences(text: str) -> list[tuple[int, int]]:
                 i += 1
                 continue
 
-            # Avoid splitting initials such as N. R.
-            prefix = text[start : i + 1]
-            if re.search(r"\b[A-Z]\.\s+[A-Z]$", prefix):
+            # Avoid splitting after a single capital letter (initials such as "N. R.").
+            if i > 0 and text[i - 1].isupper() and (i == 1 or not text[i - 2].isalnum()):
                 i += 1
                 continue
 
