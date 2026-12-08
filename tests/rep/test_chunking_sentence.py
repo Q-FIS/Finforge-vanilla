@@ -137,7 +137,7 @@ def test_chunk_sentences_respects_limit_and_boundaries(monkeypatch: pytest.Monke
         assert chunk.doc_id == "acme_ar_fy2025"
         assert chunk.chunk_id == f"acme_ar_fy2025:p{chunk.page_start}:c{idx:04d}"
         assert chunk.n_tokens <= 8
-        assert count_tokens(chunk.text + embed.passage_prefix, embed.model) == chunk.n_tokens
+        assert count_tokens(chunk.text, embed.model) == chunk.n_tokens
         assert any(chunk.text.startswith(s) for s in sentence_texts)
         assert any(chunk.text.endswith(s) for s in sentence_texts)
 
@@ -171,7 +171,9 @@ def test_chunk_sentences_oversized_sentence_splits_and_warns(
     doc = _make_doc([(1, "ok", long_sentence)])
 
     with caplog.at_level(logging.WARNING):
-        chunks = chunk_sentences(doc, ChunkConfig(strategy="sentence"), EmbedConfig())
+        chunks = chunk_sentences(
+            doc, ChunkConfig(strategy="sentence", overlap_tokens=0), EmbedConfig()
+        )
 
     assert len(chunks) == 3
     assert all(c.n_tokens <= 5 for c in chunks)
