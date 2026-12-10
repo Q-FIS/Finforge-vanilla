@@ -1,0 +1,860 @@
+\documentclass[10pt,letterpaper]{article}
+
+% ============================================================================
+% Encoding, Fonts, and Core Page Geometry (Lightweight Overleaf pdfLaTeX)
+% ============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{parskip}
+\usepackage{lmodern}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable,listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{lastpage}
+\usepackage{hyperref}
+
+% ============================================================================
+% Color Palette & Typography Rules
+% ============================================================================
+\definecolor{NavyTitle}{HTML}{0F294A}
+\definecolor{AccentBlue}{HTML}{1D4ED8}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{AmberAccent}{HTML}{B45309}
+\definecolor{RoseAccent}{HTML}{BE123C}
+\definecolor{MutedSlate}{HTML}{475569}
+\definecolor{BodyInk}{HTML}{1E293B}
+\definecolor{SoftSlate}{HTML}{F8FAFC}
+\definecolor{TableHeader}{HTML}{EFF6FF}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+\definecolor{TintBlue}{HTML}{EFF6FF}
+\definecolor{TintTeal}{HTML}{F0FDFA}
+\definecolor{TintAmber}{HTML}{FFFBEB}
+\definecolor{TintRose}{HTML}{FFF1F2}
+
+\color{BodyInk}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=AccentBlue,
+  urlcolor=AccentBlue,
+  citecolor=AccentBlue,
+  pdfborder={0 0 0},
+  pdftitle={GEN-04: Theory, Concepts, and Engineering Principles of LLM Token Counting},
+  pdfsubject={Finforge-vanilla Theory and Concepts}
+}
+
+% ============================================================================
+% Section Headings, Headers, and Footers
+% ============================================================================
+\titleformat{\section}
+  {\sffamily\large\bfseries\color{NavyTitle}}
+  {\thesection.}{0.5em}{}[\vspace{2pt}{\color{BorderGray}\hrule height 0.6pt}]
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+
+\titleformat{\subsection}
+  {\sffamily\normalsize\bfseries\color{NavyTitle}}
+  {\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=2pt,topsep=3pt}
+
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\sffamily\color{MutedSlate} GEN-04 \textperiodcentered{} Theory \& Concepts}
+\fancyhead[R]{\footnotesize\sffamily\color{MutedSlate} Finforge-vanilla Documentation}
+\fancyfoot[L]{\footnotesize\sffamily\color{MutedSlate} First-Principles Reference (\texttt{GEN-04})}
+\fancyfoot[R]{\footnotesize\sffamily\color{MutedSlate} Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{BorderGray}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{firstpage}{
+  \fancyhf{}
+  \fancyfoot[L]{\footnotesize\sffamily\color{MutedSlate} First-Principles Reference (\texttt{GEN-04})}
+  \fancyfoot[R]{\footnotesize\sffamily\color{MutedSlate} Page \thepage\ of \pageref{LastPage}}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% ============================================================================
+% Listings & Callout Boxes (SoftSlate #F8FAFC with 2.5pt Left Accent Border)
+% ============================================================================
+\lstdefinelanguage{json}{
+  morestring=[b]",
+  morecomment=[l]{//},
+  morekeywords={true,false,null},
+  sensitive=true
+}
+
+\newtcblisting{codebox}[2][language={}]{
+  enhanced,
+  breakable,
+  listing only,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  coltitle=NavyTitle,
+  colbacktitle=TableHeader,
+  fonttitle=\sffamily\bfseries\footnotesize,
+  title={#2},
+  boxrule=0.5pt,
+  titlerule=0.4pt,
+  borderline west={2.5pt}{0pt}{AccentBlue},
+  arc=2pt,
+  top=4pt,
+  bottom=4pt,
+  left=7pt,
+  right=7pt,
+  before skip=8pt,
+  after skip=8pt,
+  listing options={
+    basicstyle=\ttfamily\footnotesize\color{BodyInk},
+    breaklines=true,
+    breakatwhitespace=false,
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    frame=none,
+    aboveskip=0pt,
+    belowskip=0pt,
+    keywordstyle=\color{NavyTitle}\bfseries,
+    commentstyle=\color{MutedSlate}\itshape,
+    stringstyle=\color{TealAccent},
+    #1
+  }
+}
+
+\newtcolorbox{notebox}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{AccentBlue},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{AccentBlue} #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+\newtcolorbox{warnbox}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{AmberAccent},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{AmberAccent} #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+\newtcolorbox{termnote}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{TealAccent},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{TealAccent} Technical Term Note: #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+% ============================================================================
+% Document Start
+% ============================================================================
+\begin{document}
+\thispagestyle{firstpage}
+
+% --- Clean White-Background Publication Header ---
+\noindent
+{\sffamily\bfseries\footnotesize\color{AccentBlue} GEN-04 \textperiodcentered{} THEORY \& CONCEPTS}\\[4pt]
+{\sffamily\LARGE\bfseries\color{NavyTitle} Theory, Concepts, and Engineering Principles of LLM Token Counting}\\[5pt]
+{\sffamily\small\color{MutedSlate} Issue: \texttt{issues/GEN-04.md} \quad\textperiodcentered\quad Reference Module: \texttt{src/rag/gen/tokens.py} \quad\textperiodcentered\quad First-Principles Foundations}\\[8pt]
+{\color{NavyTitle}\hrule height 1.4pt}
+\vspace{8pt}
+
+This document explains \emph{from first principles} why language models count text in subword tokens, why embedding tokenizers (\texttt{REP-04}) cannot stand in for LLM tokenizers (\texttt{GEN-04}), how Retrieval-Augmented Generation (RAG) context budgets work (\texttt{GEN-05}), and the systems-engineering principles behind pre-flight counting, heuristic calibration, content-addressed caching, and dependency injection.
+
+% ============================================================================
+\section{How LLM Tokenization Works}
+% ============================================================================
+
+Language models cannot ingest raw characters or strings directly; their neural embedding lookup table $E \in \mathbb{R}^{|V| \times d}$ maps integer token IDs in $\{0, 1, \dots, |V| - 1\}$ to dense vectors of dimension $d$. Choosing what each token represents involves a fundamental three-way trade-off (Table~\ref{tab:granularity-tradeoff}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Three-way tokenization granularity trade-off for neural language models.}
+  \label{tab:granularity-tradeoff}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.4cm} p{2.7cm} p{2.9cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Granularity} & \textbf{Vocabulary Size $|V|$} & \textbf{Sequence Length $N$} & \textbf{Core Trade-Off / Weakness} \\
+    \midrule
+    \textbf{Word-level} (\texttt{text.split()}) & $500\text{k} - 2\text{M}+$ & Short & Explodes on typos, plurals, compound names, and unseen numbers (\texttt{<UNK>} out-of-vocabulary failures). \\
+    \textbf{Character / Byte-level} & $256$ (UTF-8 bytes) & $4\times$--$6\times$ longer & Transformer self-attention scales as $O(N^2)$ in compute, making $4\times$ longer sequences $\sim 16\times$ more expensive. \\
+    \textbf{Subword (Byte-Level BPE)} & $32\text{k} - 200\text{k}$ & Compact ($\sim 4$ chars/token on English) & Zero \texttt{<UNK>} tokens (falls back to raw UTF-8 bytes) while keeping frequent words intact as single tokens. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Byte-Level Byte-Pair Encoding (BPE)}
+
+Modern LLMs (including Claude and GPT model families) use \textbf{byte-level BPE}:
+\begin{enumerate}
+  \item \textbf{Base alphabet:} Start with all 256 possible raw bytes (\texttt{0x00}--\texttt{0xFF}). Because every valid UTF-8 string is a sequence of bytes, \emph{every string on Earth can be tokenized without ever producing an unknown token}.
+  \item \textbf{Iterative frequency merges:} Over a massive training corpus, find the most frequent adjacent pair of tokens $(a, b)$ and merge them into a new token $ab$, repeating until reaching target vocabulary size $|V|$.
+  \item \textbf{Inference encoding:} Given input text, encode it to UTF-8 bytes, apply regex pre-tokenization (keeping words, digits, and punctuation from merging across boundaries), and replay learned merges in priority order.
+\end{enumerate}
+
+\subsection{Why Indian Corporate Financial Reports Expand Into More Tokens}
+
+Because BPE merges are learned strictly from training-corpus frequency, \textbf{common English words compress efficiently}, whereas \textbf{Indian financial notation fragments into many small tokens} (Table~\ref{tab:indian-expansion}):
+
+\begin{table}[htbp]
+  \centering
+  \caption{Token expansion mechanics on Indian corporate annual-report notation.}
+  \label{tab:indian-expansion}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.6cm} p{3.8cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Financial Construct} & \textbf{Example \& Encoding} & \textbf{Byte-Level BPE Effect} \\
+    \midrule
+    \textbf{Multi-byte UTF-8 symbols} &
+      INR symbol (\texttt{U+20B9}): 3 bytes (\texttt{0xE2 0x82 0xB9}); em-dash (\texttt{U+2014}): 3 bytes (\texttt{0xE2 0x80 0x94}); middle dot (\texttt{U+00B7}): 2 bytes (\texttt{0xC2 0xB7}) &
+      Python's \texttt{len()} reports \texttt{1} code point, but unlike 1-byte ASCII \texttt{\$} (\texttt{0x24}), rare multi-byte symbols often expand into \textbf{2--3 tokens}. \\
+    \addlinespace[3pt]
+    \textbf{Indian lakh/crore comma grouping} &
+      Western \texttt{"145,000"} (7 chars) vs.\ Indian \texttt{"1,45,000"} (8 chars) &
+      Pre-tokenizers cap digit runs (1--3 digits) and never merge across commas: \texttt{["145", ",", "000"]} (3 tokens) vs.\ \texttt{["1", ",", "45", ",", "000"]} (\textbf{5 tokens}, $1.6$ chars/token vs.\ $4.0$). \\
+    \addlinespace[3pt]
+    \textbf{Accounting brackets \& table pipes} &
+      Negative figure \texttt{"(1,234)"} (7 chars) and pipe-delimited rows (\texttt{|}) &
+      Splits into \texttt{["(", "1", ",", "234", ")"]} (\textbf{5 tokens} for 7 chars); dense P\&L rows drop compression from $\sim 4.2$ chars/token (prose) to $\sim 2.2$--$2.8$ chars/token (tables). \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{Embedding Table, Vocabulary $|V|$, \texttt{<UNK>}, Self-Attention $O(N^2)$, BPE, and UTF-8 Bytes}
+  \begin{itemize}
+    \item \textbf{Embedding Lookup Table ($E \in \mathbb{R}^{|V| \times d}$):} A matrix holding one $d$-dimensional vector per vocabulary entry. \emph{Example:} Token ID \texttt{412} selects row \texttt{412} of $E$ as input to the transformer.
+    \item \textbf{Out-of-Vocabulary (\texttt{<UNK>} / \texttt{[UNK]}):} A placeholder emitted when a tokenizer encounters a symbol absent from its vocabulary. \emph{Example:} Uncased BERT maps \texttt{U+20B9} (INR symbol) to \texttt{[UNK]}, erasing the currency mark.
+    \item \textbf{Self-Attention Quadratic Scaling ($O(N^2)$):} Every token in a length-$N$ sequence compares against every other token. \emph{Example:} Increasing $N$ from $500$ to $2{,}000$ ($4\times$) multiplies attention pairs by $4^2 = 16\times$.
+    \item \textbf{UTF-8 Code Point vs.\ Byte Sequence:} Unicode gives each character an abstract ID (\emph{code point}, e.g., \texttt{U+20B9}), whereas UTF-8 serializes it into 1--4 raw bytes (\texttt{0xE2 0x82 0xB9}). Python's \texttt{len()} counts code points (\texttt{1}), while byte-level BPE sees all 3 bytes.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Why Embedding Tokenizers (\texorpdfstring{\texttt{REP-04}}{REP-04}) Cannot Count LLM Tokens (\texorpdfstring{\texttt{GEN-04}}{GEN-04})}
+% ============================================================================
+
+A common question in a RAG codebase is: \emph{``We already load \texttt{AutoTokenizer} in \texttt{src/rag/rep/tokens.py} (\texttt{REP-04})---why not reuse \texttt{rep.tokens.count\_tokens()} to budget our LLM prompt in \texttt{GEN-05}?''}
+
+The answer is fundamental: \textbf{token counts are not a property of text alone; they are a function $\text{tokens}(T, M)$ of both the text $T$ and a specific model's tokenizer $M$.} Table~\ref{tab:rep-vs-gen} and Figure~\ref{fig:wordpiece-vs-bpe} contrast our embedding and generation tokenizers side by side.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Architectural differences between \texttt{REP-04} embedding tokenizers and \texttt{GEN-04} LLM tokenization.}
+  \label{tab:rep-vs-gen}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.1cm} L L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Dimension} & \textbf{\texttt{REP-04} Embedding Models (\texttt{bge-small-en-v1.5}, \texttt{e5-small-v2})} & \textbf{\texttt{GEN-04} Generation Model (\texttt{claude-haiku-5-5})} \\
+    \midrule
+    \textbf{Algorithm} & BERT \textbf{WordPiece} (\texttt{\#\#} continuation prefixes) & \textbf{Byte-level BPE} with regex pre-tokenization \\
+    \textbf{Vocabulary Size $|V|$} & \texttt{30,522} tokens & Proprietary large vocabulary ($\sim 100\text{k}+$ subwords) \\
+    \textbf{Case \& Unicode Handling} & \texttt{bert-base-uncased} lineage strips accents and lowercases, mapping rare Unicode like \texttt{U+20B9} to \texttt{[UNK]} (\textbf{1 token}) & Lossless UTF-8 byte encoding: \texttt{U+20B9} never becomes \texttt{[UNK]}; expands into \textbf{2--3 byte/subword tokens} \\
+    \textbf{Number Splitting} & Splits digits arbitrarily by WordPiece subwords (\texttt{\#\#45}, \texttt{\#\#000}) & Dedicated 1--3 digit tokenization rules; never merges across commas \\
+    \textbf{Framing / Control Tokens} & Single sequence \texttt{[CLS] ... [SEP]} ($+2$ tokens) & Multi-turn chat framing (\texttt{system}, \texttt{user}, \texttt{assistant} role headers, $\sim 7$--$15+$ tokens) \\
+    \textbf{Hard Window Limit} & \texttt{512} tokens (silently truncates token 513+) & Large context window, bounded in our RAG design to \texttt{3,000} passage tokens (\texttt{ContextConfig.max\_tokens}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    tok/.style={
+      rectangle, rounded corners=2.5pt, draw=BorderGray, fill=white,
+      line width=0.55pt, minimum height=0.66cm, align=center, inner sep=2.5pt,
+      font=\ttfamily\scriptsize
+    },
+    ctrl/.style={tok, draw=MutedSlate!70, fill=SoftSlate, text=MutedSlate},
+    warn/.style={tok, draw=RoseAccent, fill=TintRose, text=RoseAccent, font=\ttfamily\scriptsize\bfseries},
+    byte/.style={tok, draw=AmberAccent, fill=TintAmber, text=AmberAccent, font=\ttfamily\scriptsize\bfseries},
+    bpe/.style={tok, draw=AccentBlue!75, fill=white, text=NavyTitle},
+    arr/.style={-{Stealth[length=2.0mm,width=1.35mm]}, line width=0.65pt, draw=NavyTitle}
+  ]
+    % --- Top Input String Banner ---
+    \node[
+      rectangle, rounded corners=4pt, draw=NavyTitle, fill=SoftSlate, line width=0.75pt,
+      text width=15.2cm, minimum height=1.16cm, align=center, inner sep=5pt
+    ] (inp) at (8.10, 0.0)
+      {\sffamily\bfseries\footnotesize Input Indian Financial String (16 Unicode chars): \quad
+       \texttt{<U+20B9> 1,45,000 crore} \quad (\text{INR\,}\texttt{1,45,000 crore})\\[-1pt]
+       \sffamily\scriptsize\color{MutedSlate}
+       Unicode \texttt{U+20B9} = 3 UTF-8 bytes (\texttt{0xE2 0x82 0xB9}) \textperiodcentered{} Indian 2-2-3 lakh/crore comma grouping \textperiodcentered{} Offline heuristic: \texttt{16 // 4 = 4} tokens};
+
+    % --- Row 1 Container: BERT WordPiece (REP-04) ---
+    \draw[rounded corners=5pt, draw=RoseAccent!55, fill=TintRose!35, line width=0.75pt]
+      (0.95, -1.05) rectangle (16.00, -4.25);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=RoseAccent]
+      at (1.20, -1.42) {Row 1: BERT WordPiece (\texttt{REP-04} / \texttt{BAAI/bge-small-en-v1.5}, uncased, $|V|=30{,}522$)};
+
+    % Row 1 Token Pills (y = -2.48, spanning x = 1.25..11.45)
+    \node[ctrl, minimum width=1.00cm] (w1)  at (1.75, -2.48) {[CLS]};
+    \node[warn, minimum width=1.08cm] (w2)  at (2.94, -2.48) {[UNK]};
+    \node[tok,  minimum width=0.52cm] (w3)  at (3.88, -2.48) {1};
+    \node[tok,  minimum width=0.46cm] (w4)  at (4.50, -2.48) {,};
+    \node[tok,  minimum width=0.68cm] (w5)  at (5.20, -2.48) {45};
+    \node[tok,  minimum width=0.46cm] (w6)  at (5.90, -2.48) {,};
+    \node[tok,  minimum width=0.84cm] (w7)  at (6.68, -2.48) {000};
+    \node[tok,  minimum width=0.68cm] (w8)  at (7.58, -2.48) {cr};
+    \node[tok,  minimum width=1.18cm] (w9)  at (8.65, -2.48) {\#\#ore};
+    \node[ctrl, minimum width=1.00cm] (w10) at (9.88, -2.48) {[SEP]};
+
+    \node[font=\sffamily\scriptsize, text=RoseAccent, anchor=north] at (2.94, -2.86) {\texttt{U+20B9} lost!};
+    \node[font=\sffamily\scriptsize, text=MutedSlate, anchor=north] at (8.12, -2.86) {WordPiece \texttt{\#\#}};
+
+    % Row 1 Summary Badge (x = 11.45..15.75)
+    \node[
+      rectangle, rounded corners=3pt, draw=RoseAccent!65, fill=white, line width=0.6pt,
+      text width=4.00cm, align=left, inner sep=4pt, font=\sffamily\scriptsize
+    ] (wsum) at (13.65, -2.62)
+      {\textbf{WordPiece Failure on RAG:}\\
+       \textperiodcentered{} Collapses \texttt{U+20B9} $\to$ 1 \texttt{[UNK]}\\
+       \textperiodcentered{} Uses \texttt{[CLS]}/\texttt{[SEP]} ($+2$)\\
+       \textperiodcentered{} Hard 512-token truncation};
+
+    \node[anchor=west, font=\sffamily\scriptsize, text=RoseAccent]
+      at (1.20, -3.86) {Result: Systematic undercounting on currency/tables and zero visibility into Anthropic chat-role framing tokens.};
+
+    % --- Row 2 Container: Byte-Level BPE (GEN-04) ---
+    \draw[rounded corners=5pt, draw=AccentBlue!60, fill=TintBlue!45, line width=0.75pt]
+      (0.95, -4.65) rectangle (16.00, -8.05);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=AccentBlue]
+      at (1.20, -5.02) {Row 2: Byte-Level BPE (\texttt{GEN-04} / \texttt{claude-haiku-5-5}, lossless UTF-8, $|V|\sim 100\text{k}+$)};
+
+    % Row 2 Token Pills (y = -6.12)
+    \node[ctrl, minimum width=1.22cm] (b1) at (1.86, -6.12) {<chat>};
+    \node[byte, minimum width=1.42cm] (b2) at (3.32, -6.12) {0xE2 0x82};
+    \node[byte, minimum width=0.92cm] (b3) at (4.62, -6.12) {0xB9};
+    \node[bpe,  minimum width=0.52cm] (b4) at (5.48, -6.12) {1};
+    \node[bpe,  minimum width=0.46cm] (b5) at (6.10, -6.12) {,};
+    \node[bpe,  minimum width=0.68cm] (b6) at (6.80, -6.12) {45};
+    \node[bpe,  minimum width=0.46cm] (b7) at (7.50, -6.12) {,};
+    \node[bpe,  minimum width=0.84cm] (b8) at (8.28, -6.12) {000};
+    \node[bpe,  minimum width=1.28cm] (b9) at (9.48, -6.12) {~crore};
+
+    \node[font=\sffamily\scriptsize, text=MutedSlate, anchor=north] at (1.86, -6.50) {$+7..15$ tok};
+    \node[font=\sffamily\scriptsize, text=AmberAccent, anchor=north] at (3.92, -6.50) {2--3 byte tok};
+    \node[font=\sffamily\scriptsize, text=AccentBlue, anchor=north] at (6.88, -6.50) {5 digit/comma tok};
+
+    % Row 2 Summary Badge
+    \node[
+      rectangle, rounded corners=3pt, draw=AccentBlue!75, fill=white, line width=0.6pt,
+      text width=4.00cm, align=left, inner sep=4pt, font=\sffamily\scriptsize
+    ] (bsum) at (13.65, -6.26)
+      {\textbf{Lossless LLM Tokenization:}\\
+       \textperiodcentered{} Zero \texttt{[UNK]} (all UTF-8 bytes)\\
+       \textperiodcentered{} 1--3 digit splits (\texttt{1.6 ch/tok})\\
+       \textperiodcentered{} Exact via \texttt{count\_tokens} API};
+
+    \node[anchor=west, font=\sffamily\scriptsize, text=NavyTitle]
+      at (1.20, -7.62) {Result: \texttt{"1,45,000"} yields 5 tokens + 2--3 bytes for \texttt{U+20B9} + chat headers---authoritative only via \texttt{messages.count\_tokens}.};
+
+    % --- Clean Left-Margin Tree Spine (Zero Crossings) ---
+    \draw[line width=0.7pt, draw=NavyTitle] (0.45, -0.58) -- (0.45, -6.35);
+    \draw[arr] (0.45, -2.65) -- (0.95, -2.65);
+    \draw[arr] (0.45, -6.35) -- (0.95, -6.35);
+  \end{tikzpicture}
+  \caption{Visual tokenization contrast between BERT WordPiece (\texttt{REP-04} / \texttt{bge-small-en-v1.5}) and Byte-level BPE (\texttt{GEN-04} / \texttt{claude-haiku-5-5}) on an Indian financial string (\text{INR\,}\texttt{1,45,000 crore}).}
+  \label{fig:wordpiece-vs-bpe}
+\end{figure}
+
+\begin{warnbox}{Why Only \texttt{messages.count\_tokens} Is Authoritative for \texttt{claude-haiku-5-5}}
+  An uncased BERT WordPiece tokenizer collapses \texttt{U+20B9} into a single \texttt{[UNK]} token (\texttt{1} token), whereas a byte-level BPE tokenizer preserves all 3 UTF-8 bytes across \texttt{2--3} tokens. Using \texttt{REP-04} to budget \texttt{GEN-05} would systematically miscount financial tables while omitting Anthropic's chat-role framing tokens. Furthermore, Anthropic does not publish an offline open-weights tokenizer file for Claude~4.5 / Haiku~5.5, making \texttt{messages.count\_tokens} the \textbf{only} authoritative source of exact token counts.
+\end{warnbox}
+
+\begin{termnote}{WordPiece (\texttt{\#\#} Prefix), Control Tokens (\texttt{[CLS]}/\texttt{[SEP]}), and Byte Fallback}
+  \begin{itemize}
+    \item \textbf{WordPiece (\texttt{\#\#} Continuation Prefix):} BERT's subword method marks pieces continuing inside a word with \texttt{\#\#}. \emph{Example:} \texttt{"crore"} can split into \texttt{["cr", "\#\#ore"]}, signaling no space precedes \texttt{ore}.
+    \item \textbf{Control Tokens (\texttt{[CLS]}, \texttt{[SEP]}):} Special boundary markers added by BERT around single text inputs ($+2$ tokens), unlike multi-turn LLM chat templates that wrap each role turn.
+    \item \textbf{Lossless Byte Fallback:} Representing unseen Unicode characters directly as their raw UTF-8 byte tokens (\texttt{0xE2}, \texttt{0x82}, \texttt{0xB9}) so no character is ever replaced by \texttt{[UNK]}.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Context Windows and Token Budgeting in RAG (\texorpdfstring{\texttt{GEN-05}}{GEN-05})}
+% ============================================================================
+
+\subsection{Partitioning the Total Token Window}
+
+Every LLM request shares a finite capacity across \textbf{input} and \textbf{output} tokens:
+
+\begin{equation}
+  T_{\text{total}} =
+  \underbrace{T_{\text{system}} + T_{\text{context}} + T_{\text{question}} + T_{\text{framing}}}_{T_{\text{input}}\text{ (counted by GEN-04)}}
+  +
+  \underbrace{T_{\text{thinking}} + T_{\text{json\_reply}}}_{T_{\text{output}} \le \texttt{llm.max\_tokens}\text{ (4,000)}}
+  \label{eq:token-window}
+\end{equation}
+
+Figure~\ref{fig:context-budget} and Table~\ref{tab:budget-partition} map Equation~\eqref{eq:token-window} onto the concrete defaults in \texttt{config.yaml}.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    seg/.style={rectangle, draw=NavyTitle!80, line width=0.6pt, minimum height=1.22cm, inner xsep=3pt, inner ysep=3pt, align=center, anchor=west}
+  ]
+    % --- Top Group Brackets (pure TikZ orthogonal lines, zero calc) ---
+    \draw[line width=0.8pt, draw=AccentBlue] (0.0, 0.96) -- (0.0, 1.12) -- (10.10, 1.12) -- (10.10, 0.96);
+    \node[font=\sffamily\bfseries\footnotesize, text=AccentBlue] at (5.05, 1.36)
+      {$T_{\text{input}}$ --- Counted Pre-Flight by \texttt{GEN-04} (\texttt{count\_llm\_tokens})};
+
+    \draw[line width=0.8pt, draw=TealAccent] (10.24, 0.96) -- (10.24, 1.12) -- (16.00, 1.12) -- (16.00, 0.96);
+    \node[font=\sffamily\bfseries\footnotesize, text=TealAccent] at (13.12, 1.36)
+      {$T_{\text{output}} \le \texttt{llm.max\_tokens}$ (4,000)};
+
+    % --- Stacked Horizontal Budget Bar (y = 0.25, exact contiguous edges) ---
+    \node[seg, fill=TintBlue, text width=1.78cm] (s1) at (0.00, 0.25)
+      {\textbf{$T_{\text{system}}$}\\ $\sim$180--220\\ \texttt{grounded\_v1}};
+
+    \node[seg, fill=AccentBlue!18, draw=AccentBlue, line width=0.85pt, text width=5.78cm] (s2) at (2.00, 0.25)
+      {\textbf{$T_{\text{context}}$ (\texttt{context.max\_tokens = 3,000})}\\ Up to $k=5$ retrieved chunks \texttt{[C1]}..\texttt{[C5]}\\ + source metadata headers (whole chunks dropped on overflow)};
+
+    \node[seg, fill=TintAmber, text width=1.88cm] (s3) at (8.00, 0.25)
+      {\textbf{$T_q + T_{\text{frame}}$}\\ $\sim$25--60 tok\\ roles + query};
+
+    \node[seg, fill=TintTeal, draw=TealAccent, line width=0.8pt, text width=5.54cm] (s4) at (10.24, 0.25)
+      {\textbf{$T_{\text{thinking}} + T_{\text{json\_reply}}$ ($\le 4{,}000$ tok)}\\ \texttt{claude-haiku-5-5} internal thinking (\texttt{effort: low})\\ + cited JSON answer schema};
+
+    % --- Bottom Explanatory Strip ---
+    \node[font=\sffamily\scriptsize, text=MutedSlate, anchor=center] at (8.00, -0.74)
+      {Config bindings (\texttt{config.yaml}): \texttt{retrieve.k = 5} \textperiodcentered{} \texttt{chunk.max\_tokens = 512} \textperiodcentered{} \texttt{context.max\_tokens = 3000} \textperiodcentered{} \texttt{llm.max\_tokens = 4000}};
+  \end{tikzpicture}
+  \caption{Partition of the total LLM token window in \texttt{Finforge-vanilla} across input prompt sections (\texttt{GEN-04}/\texttt{GEN-05}) and output generation capacity.}
+  \label{fig:context-budget}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Token budget allocation in \texttt{Finforge-vanilla} (\texttt{config.yaml}).}
+  \label{tab:budget-partition}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.9cm} p{2.7cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Window Component} & \textbf{Budget / Typical Size} & \textbf{Contents \& Config Binding} \\
+    \midrule
+    $T_{\text{system}}$ (\texttt{grounded\_v1.txt}) & $\sim 180$--$220$ tokens & Strict grounding rules, citation tag format (\texttt{[C3]}), and JSON output schema. \\
+    $T_{\text{context}}$ (\texttt{context.max\_tokens}) & $\le 3{,}000$ tokens & Up to 5 retrieved chunks (\texttt{retrieve.k = 5}), each $\le 512$ embedding tokens plus its \texttt{[C<n>] Company \textperiodcentered{} FY \textperiodcentered{} basis \textperiodcentered{} Section \textperiodcentered{} p.\ X} header. \\
+    $T_{\text{question}} + T_{\text{framing}}$ & $\sim 25$--$60$ tokens & User question text plus Anthropic's internal multi-turn role delimiters. \\
+    $T_{\text{output}}$ (\texttt{llm.max\_tokens}) & $\le 4{,}000$ tokens & Reserved for \texttt{claude-haiku-5-5}'s internal thinking blocks (\texttt{effort: low}) plus final cited JSON answer. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Real-World Failure Modes When Token Budgeting Goes Wrong}
+
+Why enforce an explicit \texttt{3,000}-token passage budget in \texttt{GEN-05} even though modern LLMs accept 100k+ tokens? Table~\ref{tab:failure-modes} summarizes the four operational failure modes prevented by explicit budgeting.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Production failure modes prevented by explicit token budgeting in \texttt{GEN-05}.}
+  \label{tab:failure-modes}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.6cm} L L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Failure Mode} & \textbf{Mechanism} & \textbf{Finforge-vanilla Defense} \\
+    \midrule
+    \textbf{1. API Rejection (Hard Overflow)} & Input tokens $+$ \texttt{max\_tokens} exceeding the model's window triggers an immediate HTTP~\texttt{400 invalid\_request\_error}. & Pre-flight token budgeting guarantees total request size remains well inside window bounds. \\
+    \textbf{2. Corrupted Financial Tables (Mid-Passage Slicing)} & Naively slicing context at character 12,000 can amputate \texttt{"Profit for the year"} below \texttt{"Revenue from operations"}, or drop a restatement footnote while keeping \texttt{"Consolidated"}. & \texttt{GEN-05} drops whole over-budget chunks into \texttt{Context.dropped} as \texttt{(chunk\_id, "budget")} instead of silently slicing tables. \\
+    \textbf{3. Context Dilution (``Lost in the Middle'')} & Stuffing 15--20 noisy chunks degrades retrieval accuracy (Liu et al., 2024), especially when standalone and consolidated tables look 90\% identical (\texttt{DECISIONS.md} D8). & Keeping \texttt{<context>} tight (\texttt{k=5}, $\le 3{,}000$ tokens) maximizes signal-to-noise ratio. \\
+    \textbf{4. Latency \& Cost Inflation} & Input tokens directly govern prefill time-to-first-token (TTFT) and per-question API spend across $\sim 1{,}200$ calls per evaluation cycle (\texttt{DECISIONS.md} D3). & Tight passage budgets bound both prefill latency and evaluation cost. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{Context Window, Prefill \& TTFT, Autoregressive Decoding, and Context Dilution}
+  \begin{itemize}
+    \item \textbf{Context Window:} The maximum combined count of input and output tokens a model can process in a single request. \emph{Example:} Exceeding it fails with HTTP~400 rather than silently expanding memory.
+    \item \textbf{Prefill \& TTFT (Time-to-First-Token):} During \emph{prefill}, the GPU processes all input tokens in parallel before emitting the first output token; the wait until that first token arrives is TTFT.
+    \item \textbf{Autoregressive Decoding:} Generating output tokens sequentially, one token at a time, conditioned on all preceding tokens. Token counting runs neither prefill nor decoding---only CPU tokenization.
+    \item \textbf{Context Dilution (``Lost in the Middle''):} Accuracy loss when key facts sit buried amid irrelevant passages. \emph{Example:} Feeding 15 mixed standalone and consolidated chunks increases wrong-basis citations.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Exact Pre-Flight Counting vs.\ Heuristic Estimation}
+% ============================================================================
+
+GEN-04 intentionally pairs \textbf{two} functions with opposite cost and precision profiles.
+
+\subsection{Exact Pre-Flight Counting (\texorpdfstring{\texttt{count\_llm\_tokens}}{count\_llm\_tokens})}
+
+Anthropic's \texttt{POST /v1/messages/count\_tokens} endpoint runs the \textbf{exact server-side tokenizer and chat-template formatter} for \texttt{cfg.model} (including the top-level \texttt{system} prompt and every \texttt{user}/\texttt{assistant} turn) and returns \texttt{\{"input\_tokens": N\}}:
+\begin{itemize}
+  \item \textbf{Zero dollar cost:} Token counting executes only CPU tokenization---no GPU forward pass or autoregressive decoding occurs, so Anthropic bills \textbf{\$0.00} for \texttt{count\_tokens}.
+  \item \textbf{Exact parity with \texttt{complete()}:} Because \texttt{count\_tokens} runs the identical server-side preprocessing pipeline as \texttt{messages.create}, \texttt{count\_llm\_tokens(messages, cfg)} matches \texttt{response.usage.input\_tokens} from \texttt{llm.complete(messages)}.
+\end{itemize}
+
+\subsection{Fast Offline Heuristic (\texorpdfstring{\texttt{estimate\_llm\_tokens}}{estimate\_llm\_tokens})}
+
+Why keep \texttt{estimate\_llm\_tokens(text)} (\texttt{0 if not text else max(1, len(text) // 4)}) when \texttt{count\_tokens} costs \$0.00?
+\begin{enumerate}
+  \item \textbf{Offline CI and Unit Tests:} GitHub Actions (\texttt{ci.yml}) has no \texttt{ANTHROPIC\_API\_KEY} and must never depend on external network reachability.
+  \item \textbf{Zero-Latency Inner Loops:} Calling an HTTPS endpoint ($150$--$400\,\text{ms}$ round-trip time) inside tight unit-test loops or \texttt{FakeLLM} smoke runs would turn a $0.4\,\text{s}$ test suite into minutes and risk HTTP~\texttt{429} rate limits.
+  \item \textbf{Mathematical Basis and Short-String Boundary Fix:}
+  In standard English prose, average word length is $\sim 4.7$ characters plus 1 space ($\sim 5.7$ chars/word), and subword tokenizers average $\sim 1.3$--$1.4$ tokens/word:
+  \begin{equation}
+    \frac{5.7\text{ chars/word}}{1.38\text{ tokens/word}} \approx 4.1\text{ chars/token}
+    \implies
+    \hat{T}(s) \approx \left\lfloor \frac{|s|}{4} \right\rfloor
+    \label{eq:char-heuristic}
+  \end{equation}
+  Pure integer floor division \texttt{len(s) // 4} maps every 1-, 2-, and 3-character string (\texttt{"Hi"}, \texttt{U+20B9}, \texttt{"850"}) to \texttt{0} tokens---violating the positivity invariant $\text{tokens}(s) = 0 \iff s = \varepsilon$ (empty string). Returning \texttt{0} for \texttt{""} and \texttt{max(1, len(text) // 4)} for non-empty strings restores positivity while remaining 100\% identical to \texttt{len(text) // 4} for all $|s| \ge 4$.
+\end{enumerate}
+
+\subsection{Why Domain Calibration Is Mandatory}
+
+A heuristic without measured error bounds is a guess, not engineering. Running \texttt{scripts/calibrate\_token\_estimate.py} across 10 representative annual-report prompts (Figure~\ref{fig:calibration-pipeline}) exposes \textbf{two distinct error regimes} (Table~\ref{tab:error-regimes}).
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    pbox/.style={
+      rectangle, rounded corners=3pt, draw=BorderGray, fill=white,
+      line width=0.6pt, align=center, inner sep=4pt
+    },
+    arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.65pt, draw=NavyTitle}
+  ]
+    \draw[rounded corners=5pt, draw=BorderGray, fill=SoftSlate, line width=0.8pt]
+      (0.0, 0.35) rectangle (16.0, -6.25);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=NavyTitle]
+      at (0.25, -0.02) {Calibration Pipeline --- \texttt{scripts/calibrate\_token\_estimate.py} (10-Prompt Financial Suite: \texttt{P01}--\texttt{P10})};
+
+    \node[pbox, draw=AccentBlue, fill=TintBlue, text width=2.70cm, minimum height=4.15cm, align=left]
+      (psuite) at (1.75, -2.80)
+      {\centering\textbf{1. Prompt Suite}\par\vspace{2pt}\raggedright
+       \texttt{P01--P02}: Short\\
+       \texttt{P03--P04}: Prose\\
+       \texttt{P05--P07}: P\&L / Notes\\
+       \texttt{P08}: IT metrics\\
+       \texttt{P09}: JSON retry\\
+       \texttt{P10}: 5-passage RAG};
+
+    \node[pbox, draw=AccentBlue, fill=TintBlue, text width=3.65cm, minimum height=1.12cm]
+      (pcnt) at (5.95, -1.25)
+      {\textbf{2a. Pre-Flight Count}\\ \texttt{count\_llm\_tokens(msgs, cfg)}\\ (cached SHA-256 + API / DryRun)};
+
+    \node[pbox, draw=NavyTitle, fill=white, text width=3.65cm, minimum height=1.12cm]
+      (pcmp) at (5.95, -2.80)
+      {\textbf{2b. Completion Usage}\\ \texttt{complete(msgs).tokens\_in}\\ (\texttt{get\_llm} or SDK fallback)};
+
+    \node[pbox, draw=TealAccent, fill=TintTeal, text width=3.65cm, minimum height=1.12cm]
+      (pest) at (5.95, -4.35)
+      {\textbf{2c. Offline Heuristic}\\ \texttt{estimate\_llm\_tokens(text)}\\ \texttt{max(1, len(text) // 4)}};
+
+    \node[pbox, draw=AmberAccent, fill=TintAmber, text width=3.00cm, minimum height=4.15cm, align=left]
+      (perr) at (10.325, -2.80)
+      {\centering\textbf{3. Error Bounds}\par\vspace{3pt}\raggedright
+       API $\Delta = \text{cnt} - \text{in}$\\[2pt]
+       Signed $= \text{est} - \text{cnt}$\\[2pt]
+       Abs $= |\text{est} - \text{cnt}|$\\[2pt]
+       $\%\text{Err} = \frac{\text{Abs}}{\text{cnt}}\times 100$\\[2pt]
+       Agg: MAPE, Med, Max};
+
+    \node[pbox, draw=NavyTitle, fill=white, text width=2.90cm, minimum height=4.15cm, align=left]
+      (pout) at (14.125, -2.80)
+      {\centering\textbf{4. Error Regimes}\par\vspace{3pt}\raggedright
+       \texttt{--dry-run} suite:\\[2pt]
+       MAPE: \textbf{24.2\%}\\
+       Median: \textbf{22.8\%}\\
+       Prose: \textbf{16.0\%} (\texttt{P03})\\
+       Short: \textbf{42.9\%} (\texttt{P01})\\
+       Tables: \textbf{22--27\%}};
+
+    \draw[line width=0.65pt, draw=NavyTitle] (psuite.east) -- (3.60, -2.80);
+    \draw[line width=0.65pt, draw=NavyTitle] (3.60, -1.25) -- (3.60, -4.35);
+    \draw[arr] (3.60, -1.25) -- (pcnt.west);
+    \draw[arr] (3.60, -2.80) -- (pcmp.west);
+    \draw[arr] (3.60, -4.35) -- (pest.west);
+
+    \draw[line width=0.65pt, draw=NavyTitle] (pcnt.east) -- (8.30, -1.25);
+    \draw[line width=0.65pt, draw=NavyTitle] (pcmp.east) -- (8.30, -2.80);
+    \draw[line width=0.65pt, draw=NavyTitle] (pest.east) -- (8.30, -4.35);
+    \draw[line width=0.65pt, draw=NavyTitle] (8.30, -1.25) -- (8.30, -4.35);
+    \draw[arr] (8.30, -2.80) -- (perr.west);
+
+    \draw[arr] (perr.east) -- (pout.west);
+
+    \node[anchor=center, font=\sffamily\scriptsize, text=MutedSlate] at (8.0, -5.78)
+      {Pending live API run: replace offline \texttt{--dry-run} bounds with live \texttt{claude-haiku-5-5} counts once \texttt{ANTHROPIC\_API\_KEY} is exported.};
+  \end{tikzpicture}
+  \caption{Domain calibration pipeline (\texttt{scripts/calibrate\_token\_estimate.py}) establishing empirical error bounds across the 10-prompt suite.}
+  \label{fig:calibration-pipeline}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Two error regimes uncovered by offline \texttt{--dry-run} calibration across \texttt{P01}--\texttt{P10}.}
+  \label{tab:error-regimes}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.8cm} p{3.0cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Error Regime} & \textbf{Measured \texttt{--dry-run} Bound} & \textbf{Engineering Implication for \texttt{GEN-05}} \\
+    \midrule
+    \textbf{1. Short-prompt regime} (\texttt{P01}, 64 chars) & $\sim 42.9\%$ error (16 est.\ vs.\ 28 count) & Fixed chat-role framing overhead ($\sim 11$ tokens) is invisible to \texttt{estimate\_llm\_tokens(text)} and dominates small denominators. \\
+    \textbf{2. Financial-table regime} (\texttt{P05}--\texttt{P10}, 1,200--1,930 chars) & $\sim 22$--$27\%$ underestimation & \texttt{U+20B9}, em-dash, \texttt{(1,234)}, and \texttt{1,45,000} compress at $\sim 2.5$--$3.1$ chars/token rather than $4.0$. If \texttt{estimate\_llm\_tokens} is used as a fallback budgeter on tables, a 3,000-estimated-token context may actually be $\sim 3{,}700$--$3{,}900$ real LLM tokens. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{warnbox}{Pending Live Calibration Status}
+  The error percentages above reflect the deterministic offline \texttt{--dry-run} reference model in \texttt{scripts/calibrate\_token\_estimate.py} because \texttt{ANTHROPIC\_API\_KEY} is unavailable in CI/sandbox runs. Refresh with live \texttt{claude-haiku-5-5} numbers by running \texttt{uv run --with anthropic python scripts/calibrate\_token\_estimate.py} once \texttt{ANTHROPIC\_API\_KEY} is exported.
+\end{warnbox}
+
+\begin{termnote}{RTT, HTTP 400 vs.\ HTTP 429, and Positivity Invariant ($\varepsilon$)}
+  \begin{itemize}
+    \item \textbf{RTT (Round-Trip Time):} Elapsed network time to send a request to a remote server and receive its reply ($\sim 150$--$400\,\text{ms}$ per HTTPS call). \emph{Example:} 100 uncached calls inside tests add 15--40 seconds.
+    \item \textbf{HTTP 400 vs.\ HTTP 429:} HTTP~\texttt{400} indicates an invalid client payload (e.g., passing \texttt{system=null} or exceeding the context window); HTTP~\texttt{429} signals rate-limit throttling when sending requests too fast.
+    \item \textbf{Positivity Invariant ($\text{tokens}(s) = 0 \iff s = \varepsilon$):} Only the empty string $\varepsilon$ (\texttt{""}) may have zero tokens; any non-empty string such as \texttt{"Hi"} must report $\ge 1$ token so division or budget ratios never treat real text as free.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Content-Addressed Caching (\texorpdfstring{\texttt{SHA-256}}{SHA-256}) and Crash Safety}
+% ============================================================================
+
+\subsection{Determinism and Canonical Serialization}
+
+Token counting is a \textbf{pure mathematical function} of \texttt{(model, messages)}: given the exact same model identifier and message list, the input token count is deterministic. Caching its output on disk (\texttt{data/cache/tokens/<sha256>.json}) turns an $O(\text{network RTT})$ operation into an $O(1)$ local filesystem lookup ($< 1\,\text{ms}$).
+
+To prevent \textbf{cache collisions} and \textbf{cache poisoning}, every variable that affects the output---and \emph{only} those variables---must enter the hash canonically:
+
+\begin{codebox}[language=Python]{Canonical Serialization and SHA-256 Digest (\texttt{src/rag/gen/tokens.py})}
+payload = json.dumps(
+    {"model": model, "messages": normalized_messages},
+    sort_keys=True,
+).encode("utf-8")
+cache_key = hashlib.sha256(payload).hexdigest()
+\end{codebox}
+
+Table~\ref{tab:cache-key-design} explains why each design choice in the cache key is essential.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cache-key inclusion and exclusion rules preventing collisions and maximizing reuse.}
+  \label{tab:cache-key-design}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.9cm} p{2.0cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Parameter / Serialization Rule} & \textbf{In Key?} & \textbf{Rationale} \\
+    \midrule
+    \texttt{cfg.model} & \textbf{Included} & \texttt{claude-haiku-5-5} and future model generations may differ in vocabulary or chat framing; omitting \texttt{model} would serve stale counts across model upgrades. \\
+    Every message's \texttt{role} \& \texttt{content} in order & \textbf{Included} & \texttt{"user"} vs.\ \texttt{"assistant"} or swapped turn order changes chat-framing tokens; hashing concatenated raw text would collide distinct multi-turn structures. \\
+    \texttt{sort\_keys=True} & \textbf{Enforced} & Python dicts preserve insertion order; sorting keys guarantees \texttt{\{"content": "x", "role": "user"\}} and \texttt{\{"role": "user", "content": "x"\}} hash identically. \\
+    \texttt{effort} \& \texttt{max\_tokens} & \textbf{Excluded} & Unlike \texttt{GEN-01}'s completion cache (\texttt{data/cache/llm/}), output-only knobs do not change input tokenization; excluding them maximizes cache reuse across effort experiments. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Atomic File Replacement (Crash Safety)}
+
+Writing directly via \texttt{cache\_path.write\_text(...)} is unsafe if a process is interrupted (\texttt{Ctrl+C}, out-of-memory kill, or parallel pytest workers): a reader could observe a 0-byte or half-written JSON file. Instead, \texttt{src/rag/gen/tokens.py} implements the POSIX \textbf{write-to-temp-then-rename} sequence illustrated in Figure~\ref{fig:token-cache-atomic}:
+\begin{enumerate}
+  \item \texttt{tempfile.mkstemp(dir=cache\_path.parent, prefix=".tmp\_tokens\_", suffix=".json")} creates a unique sibling file on the \textbf{same filesystem}.
+  \item Full JSON bytes are written and flushed via \texttt{os.fdopen(fd, "w", encoding="utf-8")}.
+  \item \texttt{tmp\_path.replace(cache\_path)} invokes POSIX \texttt{rename(2)}, atomically swapping the directory entry so readers see either no file or the complete JSON file---never a torn write.
+  \item Defensive read validation (\texttt{\_read\_cached\_tokens}) still guards against manual disk corruption by logging a \texttt{WARNING} and self-healing on the next call.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    stepbox/.style={
+      rectangle, rounded corners=3pt, draw=BorderGray, fill=white,
+      line width=0.6pt, align=center, inner sep=4pt, minimum height=1.28cm
+    },
+    arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.65pt, draw=NavyTitle}
+  ]
+    % --- Row (A) ---
+    \draw[rounded corners=5pt, draw=AccentBlue!60, fill=SoftSlate, line width=0.8pt]
+      (0.0, 0.35) rectangle (16.0, -3.15);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=AccentBlue]
+      at (0.25, -0.02) {(A) Canonical SHA-256 Cache-Key Payload Construction};
+
+    \node[stepbox, text width=2.95cm] (k1) at (1.85, -1.38)
+      {\textbf{1. Inputs}\\ \texttt{cfg.model}\\ \texttt{normalized\_messages}\\ (ordered turns)};
+
+    \node[stepbox, text width=3.40cm] (k2) at (5.85, -1.38)
+      {\textbf{2. Canonical JSON}\\ \texttt{json.dumps(\{model,}\\ \texttt{messages\}, sort\_keys=True)}\\ \texttt{.encode("utf-8")}};
+
+    \node[stepbox, text width=3.05cm] (k3) at (9.95, -1.38)
+      {\textbf{3. SHA-256 Digest}\\ \texttt{hashlib.sha256(...)}\\ \texttt{.hexdigest()}\\ 64 lowercase hex chars};
+
+    \node[stepbox, draw=AccentBlue, fill=TintBlue, text width=3.25cm] (k4) at (13.95, -1.38)
+      {\textbf{4. Content Address}\\ \texttt{data/cache/tokens/}\\ \texttt{<64-hex>.json}\\ Collision-resistant};
+
+    \draw[arr] (k1.east) -- (k2.west);
+    \draw[arr] (k2.east) -- (k3.west);
+    \draw[arr] (k3.east) -- (k4.west);
+
+    \node[anchor=center, font=\sffamily\scriptsize, text=MutedSlate] at (8.0, -2.72)
+      {Determinism: identical \texttt{(model, messages)} pairs map to the exact same path; \texttt{effort} and \texttt{max\_tokens} are excluded.};
+
+    % --- Row (B) ---
+    \draw[rounded corners=5pt, draw=TealAccent!65, fill=SoftSlate, line width=0.8pt]
+      (0.0, -3.60) rectangle (16.0, -8.35);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=TealAccent]
+      at (0.25, -3.96) {(B) Corrupted-JSON Self-Repair and Crash-Safe Atomic Replacement};
+
+    \node[stepbox, draw=RoseAccent, fill=TintRose, text width=2.95cm] (c1) at (1.85, -5.45)
+      {\textbf{1. Corrupt / Missing}\\ Truncated JSON, array,\\ missing key, bool, or\\ negative count};
+
+    \node[stepbox, draw=AmberAccent, fill=TintAmber, text width=3.40cm] (c2) at (5.85, -5.45)
+      {\textbf{2. Warn \& Recompute}\\ Log \texttt{WARNING}, treat as\\ miss, invoke\\ \texttt{messages.count\_tokens}};
+
+    \node[stepbox, draw=AccentBlue, fill=white, text width=3.15cm] (c3) at (9.95, -5.45)
+      {\textbf{3. Temp Sibling Write}\\ \texttt{tempfile.mkstemp(}\\ \texttt{dir=parent, prefix=}\\ \texttt{".tmp\_tokens\_")}};
+
+    \node[stepbox, draw=TealAccent, fill=TintTeal, text width=3.25cm] (c4) at (13.95, -5.45)
+      {\textbf{4. Atomic Replace}\\ \texttt{tmp\_path.replace(}\\ \texttt{cache\_path)}\\ POSIX \texttt{rename(2)}};
+
+    \draw[arr] (c1.east) -- (c2.west);
+    \draw[arr] (c2.east) -- (c3.west);
+    \draw[arr] (c3.east) -- (c4.west);
+
+    \node[stepbox, draw=BorderGray, fill=white, text width=5.4cm, minimum height=0.95cm, align=left]
+      (cguar) at (3.15, -7.52)
+      {\textbf{Atomicity Property:} Directory pointer swap happens in one indivisible kernel step; no reader ever observes a torn write.};
+
+    \node[stepbox, draw=RoseAccent!80, fill=TintRose!55, dashed, text width=6.4cm, minimum height=0.95cm]
+      (cerr) at (9.95, -7.52)
+      {\textbf{On \texttt{BaseException}:} \texttt{tmp\_path.unlink(missing\_ok=True)}\\ and re-raise (removes temp file; leaves existing cache intact)};
+
+    \draw[arr, draw=RoseAccent] (c3.south) -- node[font=\sffamily\scriptsize, right=2pt, text=RoseAccent] {exception} (cerr.north);
+  \end{tikzpicture}
+  \caption{Content-addressed SHA-256 key derivation (A) and self-repairing atomic write-then-replace lifecycle (B).}
+  \label{fig:token-cache-atomic}
+\end{figure}
+
+\begin{termnote}{Pure Function, Content-Addressed Caching, Collisions/Poisoning, Torn Writes, and POSIX \texttt{rename(2)}}
+  \begin{itemize}
+    \item \textbf{Pure Function:} A function whose output depends solely on its inputs with no hidden randomness or side effects. \emph{Example:} Counting tokens for fixed \texttt{(model, messages)} always yields the exact same integer.
+    \item \textbf{Content-Addressed Caching:} Naming each cached file by a cryptographic hash of its input contents rather than an arbitrary ID. \emph{Example:} Changing one word in a prompt automatically produces a brand-new filename.
+    \item \textbf{Cache Collision vs.\ Cache Poisoning:} A \emph{collision} maps two different inputs to the same key (e.g., forgetting \texttt{model} in the hash); \emph{poisoning} persists corrupt or wrong data (e.g., negative or boolean counts) under a valid key.
+    \item \textbf{Torn Write, OOM, \& POSIX \texttt{rename(2)}:} A \emph{torn write} occurs when a crash or Out-of-Memory (OOM) kill interrupts a file write halfway, leaving truncated JSON. Creating a temp file in the same directory and calling \texttt{Path.replace()} invokes the OS \texttt{rename(2)} system call, replacing the filename atomically.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Dependency Injection and Testing Networked AI Systems}
+% ============================================================================
+
+Testing software that wraps third-party AI APIs introduces three classic engineering traps (Table~\ref{tab:testing-traps}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Three classic pitfalls when testing networked AI clients and how \texttt{GEN-04} eliminates them.}
+  \label{tab:testing-traps}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.4cm} L L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Testing Pitfall} & \textbf{Why It Breaks Engineering Teams} & \textbf{\texttt{GEN-04} Solution} \\
+    \midrule
+    \textbf{1. Secret Coupling} & CI runners rightly omit \texttt{ANTHROPIC\_API\_KEY}; tests requiring real credentials fail on PRs or encourage leaking keys. & Strip \texttt{ANTHROPIC\_API\_KEY} via \texttt{monkeypatch.delenv} in an autouse fixture so tests prove zero secret dependence. \\
+    \textbf{2. Flakiness \& Latency} & Transient DNS hiccups, network blips, or HTTP~\texttt{429} throttling cause unrelated PR failures and slow feedback loops. & Inject an in-memory \texttt{FakeTokenClient} so all 32 unit tests run deterministically in $< 0.1\,\text{s}$. \\
+    \textbf{3. Hidden Cost \& Traffic} & Running \texttt{pytest} hundreds of times per day across contributors wastes API rate-limit quota and traffic. & Redirect cache I/O into \texttt{tmp\_path} (\texttt{monkeypatch.chdir}) and verify \texttt{fake.calls == 1} on cached repeats. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Instead of monkeypatching deep internal \texttt{httpx} sockets, \texttt{count\_llm\_tokens(messages, cfg, client=None)} uses \textbf{constructor/parameter dependency injection} aligned with Python's structural duck typing:
+
+\begin{codebox}[language=Python]{Structural Duck-Typed Test Double (\texttt{tests/gen/test\_llm\_tokens.py})}
+class FakeTokenClient:
+    def __init__(self, return_tokens: int = 42) -> None:
+        self.return_tokens = return_tokens
+        self.calls = 0
+        self.recorded_kwargs: list[dict[str, Any]] = []
+        self.messages = self
+
+    def count_tokens(self, **kwargs: Any) -> Any:
+        self.calls += 1
+        self.recorded_kwargs.append(kwargs)
+        return SimpleNamespace(input_tokens=self.return_tokens)
+\end{codebox}
+
+Because \texttt{count\_llm\_tokens} interacts with \texttt{client} exclusively through the narrow contract \texttt{client.messages.count\_tokens(**kwargs).input\_tokens}:
+\begin{itemize}
+  \item Unit tests inspect \texttt{fake.recorded\_kwargs} to prove \texttt{system} splitting and omitted empty \texttt{system} arguments with \textbf{exact structural equality}.
+  \item Unit tests inspect \texttt{fake.calls} (\texttt{== 1} after two identical calls, even when the second call passes \texttt{client=None}) to prove disk caching short-circuits network and SDK initialization.
+  \item Combining \texttt{monkeypatch.chdir(tmp\_path)} with \texttt{monkeypatch.delenv("ANTHROPIC\_API\_KEY", raising=False)} proves mathematically that unit tests neither touch the real \texttt{data/cache/} directory nor depend on environment secrets.
+\end{itemize}
+
+\begin{termnote}{Dependency Injection, Structural Duck Typing, and Hermetic Test Isolation}
+  \begin{itemize}
+    \item \textbf{Dependency Injection:} Supplying a collaborator (\texttt{client}) through a parameter instead of hardcoding its construction inside the function. \emph{Example:} Production passes \texttt{client=None} (default SDK), while tests pass \texttt{client=FakeTokenClient(37)}.
+    \item \textbf{Structural Duck Typing:} Checking behavior by available attributes/methods rather than inheritance hierarchy. \emph{Example:} \texttt{FakeTokenClient} does not subclass \texttt{anthropic.Anthropic}; exposing \texttt{.messages.count\_tokens(**kwargs)} with an \texttt{.input\_tokens} attribute is sufficient.
+    \item \textbf{Hermetic Test Isolation:} Guaranteeing every test runs inside a self-contained filesystem and environment. \emph{Example:} Running \texttt{chdir(tmp\_path)} prevents tests from leaving files behind in the developer's repository cache.
+  \end{itemize}
+\end{termnote}
+
+\end{document}

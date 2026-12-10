@@ -1,0 +1,891 @@
+\documentclass[10pt,letterpaper]{article}
+
+% ============================================================================
+% Encoding, Fonts, and Core Page Geometry (Lightweight Overleaf pdfLaTeX)
+% ============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\usepackage[margin=0.85in]{geometry}
+\usepackage{parskip}
+\usepackage{lmodern}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable,listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{lastpage}
+\usepackage{hyperref}
+
+% ============================================================================
+% Color Palette & Typography Rules
+% ============================================================================
+\definecolor{NavyTitle}{HTML}{0F294A}
+\definecolor{AccentBlue}{HTML}{1D4ED8}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{AmberAccent}{HTML}{B45309}
+\definecolor{RoseAccent}{HTML}{BE123C}
+\definecolor{MutedSlate}{HTML}{475569}
+\definecolor{BodyInk}{HTML}{1E293B}
+\definecolor{SoftSlate}{HTML}{F8FAFC}
+\definecolor{TableHeader}{HTML}{EFF6FF}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+\definecolor{TintBlue}{HTML}{EFF6FF}
+\definecolor{TintTeal}{HTML}{F0FDFA}
+\definecolor{TintAmber}{HTML}{FFFBEB}
+\definecolor{TintRose}{HTML}{FFF1F2}
+
+\color{BodyInk}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=AccentBlue,
+  urlcolor=AccentBlue,
+  citecolor=AccentBlue,
+  pdfborder={0 0 0},
+  pdftitle={GEN-04: Prompt Token Counting and Offline Estimation},
+  pdfsubject={Finforge-vanilla Implementation Guide}
+}
+
+% ============================================================================
+% Section Headings, Headers, and Footers
+% ============================================================================
+\titleformat{\section}
+  {\sffamily\large\bfseries\color{NavyTitle}}
+  {\thesection.}{0.5em}{}[\vspace{2pt}{\color{BorderGray}\hrule height 0.6pt}]
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+
+\titleformat{\subsection}
+  {\sffamily\normalsize\bfseries\color{NavyTitle}}
+  {\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=2pt,topsep=3pt}
+
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\sffamily\color{MutedSlate} GEN-04 \textperiodcentered{} Implementation Guide}
+\fancyhead[R]{\footnotesize\sffamily\color{MutedSlate} Finforge-vanilla Documentation}
+\fancyfoot[L]{\footnotesize\sffamily\color{MutedSlate} \texttt{src/rag/gen/tokens.py}}
+\fancyfoot[R]{\footnotesize\sffamily\color{MutedSlate} Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{BorderGray}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{firstpage}{
+  \fancyhf{}
+  \fancyfoot[L]{\footnotesize\sffamily\color{MutedSlate} \texttt{src/rag/gen/tokens.py}}
+  \fancyfoot[R]{\footnotesize\sffamily\color{MutedSlate} Page \thepage\ of \pageref{LastPage}}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% ============================================================================
+% Listings & Callout Boxes (SoftSlate #F8FAFC with 2.5pt Left Accent Border)
+% ============================================================================
+\lstdefinelanguage{json}{
+  morestring=[b]",
+  morecomment=[l]{//},
+  morekeywords={true,false,null},
+  sensitive=true
+}
+
+\newtcblisting{codebox}[2][language={}]{
+  enhanced,
+  breakable,
+  listing only,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  coltitle=NavyTitle,
+  colbacktitle=TableHeader,
+  fonttitle=\sffamily\bfseries\footnotesize,
+  title={#2},
+  boxrule=0.5pt,
+  titlerule=0.4pt,
+  borderline west={2.5pt}{0pt}{AccentBlue},
+  arc=2pt,
+  top=4pt,
+  bottom=4pt,
+  left=7pt,
+  right=7pt,
+  before skip=8pt,
+  after skip=8pt,
+  listing options={
+    basicstyle=\ttfamily\footnotesize\color{BodyInk},
+    breaklines=true,
+    breakatwhitespace=false,
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    frame=none,
+    aboveskip=0pt,
+    belowskip=0pt,
+    keywordstyle=\color{NavyTitle}\bfseries,
+    commentstyle=\color{MutedSlate}\itshape,
+    stringstyle=\color{TealAccent},
+    #1
+  }
+}
+
+\newtcolorbox{notebox}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{AccentBlue},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{AccentBlue} #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+\newtcolorbox{warnbox}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{AmberAccent},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{AmberAccent} #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+\newtcolorbox{termnote}[1]{
+  enhanced,
+  breakable,
+  colback=SoftSlate,
+  colframe=BorderGray,
+  boxrule=0.5pt,
+  borderline west={2.5pt}{0pt}{TealAccent},
+  arc=2pt,
+  top=6pt,
+  bottom=6pt,
+  left=9pt,
+  right=8pt,
+  before skip=8pt,
+  after skip=8pt,
+  title={\sffamily\bfseries\footnotesize\color{TealAccent} Technical Term Note: #1},
+  colbacktitle=SoftSlate,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+% ============================================================================
+% Document Start
+% ============================================================================
+\begin{document}
+\thispagestyle{firstpage}
+
+% --- Clean White-Background Publication Header ---
+\noindent
+{\sffamily\bfseries\footnotesize\color{AccentBlue} GEN-04 \textperiodcentered{} IMPLEMENTATION GUIDE}\\[4pt]
+{\sffamily\LARGE\bfseries\color{NavyTitle} Prompt Token Counting and Offline Estimation}\\[5pt]
+{\sffamily\small\color{MutedSlate} Issue: \texttt{issues/GEN-04.md} \quad\textperiodcentered\quad Module: \texttt{src/rag/gen/tokens.py} \quad\textperiodcentered\quad Pipeline Stage: Step 7 / Step 8 (Context Budgeting \& Pre-Flight Token Counting)}\\[8pt]
+{\color{NavyTitle}\hrule height 1.4pt}
+\vspace{10pt}
+
+% ============================================================================
+\section{Purpose and Pipeline Role}
+% ============================================================================
+
+In \texttt{Finforge-vanilla}, the Retrieval-Augmented Generation (RAG) pipeline processes Indian corporate annual reports through ten sequential stages:
+
+\begin{codebox}[language={}]{Ten-Stage Finforge-vanilla Pipeline}
+PDF -> 1. parse -> 2. clean -> 3. chunk -> 4. metadata -> 5. embed
+    -> 6. retrieve -> 7. build_context -> 8. generate -> 9. validate_citations -> 10. score & trace
+\end{codebox}
+
+\textbf{GEN-04} (\texttt{src/rag/gen/tokens.py}) sits directly between the LLM client/prompt layer (\textbf{GEN-01} / \textbf{GEN-03}) and the context builder (\textbf{GEN-05}, \texttt{src/rag/gen/context.py}):
+
+\begin{itemize}
+  \item \textbf{Upstream (\texttt{REP-04}, \texttt{src/rag/rep/tokens.py}):} Counts tokens using the \emph{embedding} model's HuggingFace tokenizer (\texttt{BAAI/bge-small-en-v1.5} or \texttt{intfloat/e5-small-v2}) to keep chunks within the 512-token embedding window.
+  \item \textbf{This module (\texttt{GEN-04}, \texttt{src/rag/gen/tokens.py}):} Counts tokens the way our \emph{generation} model (\texttt{claude-haiku-5-5}) counts them, because embedding tokenizers and LLM tokenizers use completely different vocabularies, subword merge tables, and chat-framing tokens.
+  \item \textbf{Downstream (\texttt{GEN-05}, \texttt{src/rag/gen/context.py}):} Enforces \texttt{ContextConfig.max\_tokens = 3000} when packing retrieved chunks \texttt{[C1]}, \texttt{[C2]}, \dots{} into \texttt{<context>...</context>}, recording each passage's \texttt{Passage.n\_tokens}, the total \texttt{Context.n\_tokens}, and any over-budget chunks in \texttt{Context.dropped} as \texttt{(chunk\_id, "budget")} rather than silently slicing financial tables in half.
+\end{itemize}
+
+GEN-04 provides two complementary entry points so every environment---live production runs, cached re-runs, unit tests, and continuous integration (CI)---has an appropriate way to measure LLM tokens (Table~\ref{tab:entry-points}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Public entry points in \texttt{src/rag/gen/tokens.py} and their operational profiles.}
+  \label{tab:entry-points}
+  \renewcommand{\arraystretch}{1.25}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{4.3cm} L p{3.1cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Function Signature} & \textbf{Mechanism} & \textbf{Latency / Network} & \textbf{Primary Consumers} \\
+    \midrule
+    \texttt{count\_\allowbreak llm\_\allowbreak tokens(\allowbreak messages, cfg, client=None)} &
+      Anthropic \texttt{messages.count\_tokens} API + deterministic SHA-256 disk cache (\texttt{data/cache/tokens/}) &
+      Free API call on miss; $< 1\,\text{ms}$ local file read on hit &
+      Live token verification, calibration, exact prompt and passage accounting \\
+    \addlinespace[4pt]
+    \texttt{estimate\_\allowbreak llm\_\allowbreak tokens(text)} &
+      Fast character heuristic (\texttt{0} if empty, else \texttt{max(1, len(text) // 4)}) &
+      Zero network; $O(1)$ CPU ($< 1\,\mu\text{s}$) &
+      \texttt{GEN-05} offline unit tests, \texttt{FakeLLM} smoke runs, fast local pre-checks \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{RAG, Chunks, Tokenizers, Embedding vs.\ Generation Models, and Heuristics}
+  \begin{itemize}
+    \item \textbf{RAG (Retrieval-Augmented Generation):} A pattern that fetches relevant text excerpts (\emph{chunks} or \emph{passages}) from source documents and supplies them inside the model prompt so answers stay grounded in evidence. \emph{Example:} Retrieving chunk \texttt{[C1]} (Acme's Standalone P\&L table) before asking for FY2025 profit.
+    \item \textbf{Tokenizer \& Subword Merge Table:} Software that splits raw text into integer token IDs based on learned frequency rules. \emph{Example:} A common word like \texttt{"revenue"} becomes 1 token, whereas an Indian figure \texttt{"1,45,000"} splits into 5 tokens (\texttt{["1", ",", "45", ",", "000"]}).
+    \item \textbf{Embedding Model vs.\ Generation Model (LLM):} An embedding model maps text to numeric vectors for search (\texttt{BAAI/bge-small-en-v1.5}, 512-token cap); a generation LLM reads assembled prompts and writes cited answers (\texttt{claude-haiku-5-5}). They do not share tokenizers.
+    \item \textbf{Offline Heuristic:} A fast, deterministic approximation requiring no external service. \emph{Example:} \texttt{len("Hello world") // 4} returns \texttt{2} tokens instantaneously without calling an API.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Architecture and Data-Flow}
+% ============================================================================
+
+Figure~\ref{fig:dual-path-architecture} contrasts the two execution paths exposed by \texttt{src/rag/gen/tokens.py}. Branch~A (\texttt{count\_llm\_tokens}) validates inputs, splits system prompts to match Anthropic's SDK contract, probes the SHA-256 disk cache, and falls back to \texttt{client.messages.count\_tokens} with atomic cache persistence. Branch~B (\texttt{estimate\_llm\_tokens}) executes purely in memory in constant time with a 1-token positivity floor for non-empty strings.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    box/.style={
+      rectangle, rounded corners=3pt, draw=BorderGray, fill=white,
+      line width=0.6pt, align=center, inner sep=4pt, minimum height=0.88cm
+    },
+    bluebox/.style={box, draw=AccentBlue, fill=TintBlue},
+    tealbox/.style={box, draw=TealAccent, fill=TintTeal},
+    dec/.style={
+      diamond, aspect=2.35, draw=AmberAccent, fill=TintAmber,
+      line width=0.65pt, align=center, inner sep=1.5pt
+    },
+    arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.65pt, draw=NavyTitle},
+    lbl/.style={font=\sffamily\scriptsize\bfseries, fill=SoftSlate, inner sep=1.2pt}
+  ]
+    % --- Outer Containers (painted first so nodes stay on top) ---
+    \draw[rounded corners=5pt, draw=AccentBlue!60, fill=SoftSlate, line width=0.8pt]
+      (0.0, 0.55) rectangle (10.55, -11.35);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=AccentBlue]
+      at (0.25, 0.18) {Branch A: Exact Cached API Path --- \texttt{count\_llm\_tokens(messages, cfg, client=None)}};
+
+    \draw[rounded corners=5pt, draw=TealAccent!65, fill=SoftSlate, line width=0.8pt]
+      (10.95, 0.55) rectangle (16.15, -11.35);
+    \node[align=center, font=\sffamily\bfseries\footnotesize, text=TealAccent]
+      at (13.55, 0.02) {Branch B: Offline Heuristic\\ \texttt{estimate\_llm\_tokens(text)}};
+
+    % --- Branch A: Left Column (x = 2.75, width = 4.6cm -> 0.45..5.05) ---
+    \node[bluebox, text width=4.4cm] (ain) at (2.75, -0.85)
+      {\textbf{Input:} \texttt{messages} (\texttt{list[Message]})\\ + \texttt{LLMConfig} (\texttt{model, cache, timeout\_s})};
+
+    \node[box, text width=4.4cm] (aval) at (2.75, -2.30)
+      {\textbf{Validate \& Split}\\ Check \texttt{cfg}, roles, keys; split \texttt{"system"}\\ turns from \texttt{user}/\texttt{assistant} turns};
+
+    \node[box, text width=4.4cm] (akey) at (2.75, -3.78)
+      {\textbf{Canonical SHA-256 Key}\\ \texttt{sha256(json.dumps(\{model, messages\},}\\ \texttt{sort\_keys=True))}};
+
+    \node[dec] (achk) at (2.75, -5.30) {\texttt{cfg.cache}?};
+
+    \node[box, text width=4.4cm] (aclient) at (2.75, -7.10)
+      {\textbf{Resolve Client}\\ Use injected \texttt{client} or lazy\\ \texttt{anthropic.Anthropic(timeout, max\_retries=1)}};
+
+    \node[bluebox, text width=4.4cm] (aapi) at (2.75, -8.82)
+      {\textbf{Call \texttt{messages.count\_tokens}}\\ Pass \texttt{model}, optional \texttt{system}, \texttt{other\_messages};\\ validate \texttt{input\_tokens} ($\ge 0$, non-bool \texttt{int})};
+
+    \node[box, text width=4.4cm] (awrite) at (2.75, -10.50)
+      {\textbf{Persist (if \texttt{cfg.cache})}\\ Atomic \texttt{tempfile.mkstemp}\\ + \texttt{Path.replace(cache\_path)}};
+
+    % --- Branch A: Right Column (x = 8.20, width = 4.0cm -> 6.20..10.20) ---
+    \node[box, text width=3.85cm] (adisk) at (8.20, -5.30)
+      {\textbf{Probe Disk Cache}\\ Read \texttt{data/cache/tokens/}\\ \texttt{<sha256>.json}};
+
+    \node[dec] (ahit) at (8.20, -7.10) {Valid hit?};
+
+    \node[tealbox, text width=3.85cm] (arethit) at (8.20, -8.82)
+      {\textbf{Return Cached \texttt{int}}\\ Cache hit: $< 1\,\text{ms}$\\ 0 API calls, no SDK needed};
+
+    \node[bluebox, text width=3.85cm] (aretapi) at (8.20, -10.50)
+      {\textbf{Return Exact \texttt{int}}\\ \texttt{input\_tokens} from endpoint\\ (matches \texttt{complete().tokens\_in})};
+
+    % --- Branch A Arrows (Strictly Orthogonal, Zero Crossings) ---
+    \draw[arr] (ain.south) -- (aval.north);
+    \draw[arr] (aval.south) -- (akey.north);
+    \draw[arr] (akey.south) -- (achk.north);
+    \draw[arr] (achk.east) -- node[lbl, above=2pt] {Yes} (adisk.west);
+    \draw[arr] (achk.south) -- node[lbl, left=2pt] {No (E0)} (aclient.north);
+    \draw[arr] (adisk.south) -- (ahit.north);
+    \draw[arr] (ahit.west) -- node[lbl, align=center, above=2pt] {Miss /\\corrupt} (aclient.east);
+    \draw[arr] (ahit.south) -- node[lbl, right=2pt] {Yes} (arethit.north);
+    \draw[arr] (aclient.south) -- (aapi.north);
+    \draw[arr] (aapi.south) -- (awrite.north);
+    \draw[arr] (awrite.east) -- (aretapi.west);
+
+    % --- Branch B: Offline Heuristic Column (x = 13.55, spans 10.95..16.15) ---
+    \node[tealbox, text width=4.1cm] (bin) at (13.55, -1.25)
+      {\textbf{Input:} \texttt{text} (\texttt{str})\\ Raw passage or joined prompt text};
+
+    \node[box, text width=4.1cm] (bval) at (13.55, -2.88)
+      {\textbf{Type Validation}\\ Check \texttt{isinstance(text, str)}\\ (else raise \texttt{ValueError})};
+
+    \node[dec] (bemp) at (13.55, -4.85) {\texttt{text == ""}?};
+
+    \node[tealbox, text width=1.65cm] (bzero) at (12.10, -7.10)
+      {\textbf{Return \texttt{0}}\\ Empty string\\ invariant};
+
+    \node[tealbox, text width=2.28cm] (bfloor) at (14.68, -7.10)
+      {\textbf{Return Heuristic}\\ \texttt{max(1, len(text) // 4)}\\ 1-token floor};
+
+    \node[box, draw=TealAccent!80, fill=TintTeal!55, dashed, text width=4.3cm, align=left]
+      (bsum) at (13.55, -9.75)
+      {\textbf{Offline Profile ($O(1)$)}\\
+       \textperiodcentered{} Latency: $< 1\,\mu\text{s}$ (CPU only)\\
+       \textperiodcentered{} Network: zero API calls\\
+       \textperiodcentered{} Secrets: no \texttt{ANTHROPIC\_API\_KEY}\\
+       \textperiodcentered{} Accuracy: $\sim$15--25\% on prose\\
+       \textperiodcentered{} Consumers: tests, \texttt{FakeLLM}, CI};
+
+    % --- Branch B Arrows (Zero Crossings) ---
+    \draw[arr] (bin.south) -- (bval.north);
+    \draw[arr] (bval.south) -- (bemp.north);
+    \draw[arr] (bemp.west) -| node[lbl, pos=0.25, above=2pt] {Yes} (bzero.north);
+    \draw[arr] (bemp.east) -| node[lbl, pos=0.25, above=2pt] {No} (bfloor.north);
+  \end{tikzpicture}
+  \caption{Dual-path architecture of \texttt{src/rag/gen/tokens.py}: exact cached API counting (\texttt{count\_llm\_tokens}) versus $O(1)$ offline character estimation (\texttt{estimate\_llm\_tokens}).}
+  \label{fig:dual-path-architecture}
+\end{figure}
+
+\begin{termnote}{Pre-Flight Counting, API Endpoints, $O(1)$ Complexity, and Cache Hit vs.\ Miss}
+  \begin{itemize}
+    \item \textbf{Pre-Flight Counting:} Measuring a prompt's exact token size \emph{before} dispatching the paid generation call. \emph{Example:} Verifying a 5-passage prompt is 662 input tokens before calling \texttt{messages.create}.
+    \item \textbf{API Endpoint:} A specific HTTPS URL and method exposed by a provider. \emph{Example:} Anthropic's \texttt{POST /v1/messages/count\_tokens} runs only server-side tokenization and returns \texttt{\{"input\_tokens": N\}} at \$0.00 token cost.
+    \item \textbf{$O(1)$ Time Complexity:} Constant execution time independent of network round-trips or prompt vocabulary lookups. \emph{Example:} Python stores string lengths on the object header, so \texttt{len(text) // 4} runs in under a microsecond.
+    \item \textbf{Cache Hit vs.\ Cache Miss:} A \emph{hit} finds a valid precomputed answer on disk and skips the network call; a \emph{miss} (or corrupted cache file) queries the API and writes the fresh answer back to disk.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Code and Integration Walkthrough}
+% ============================================================================
+
+\subsection{Reusing \texorpdfstring{\texttt{GEN-01}}{GEN-01} Conventions}
+
+\texttt{src/rag/gen/tokens.py} mirrors every architectural convention established in \texttt{issues/GEN-01.md}. Table~\ref{tab:config-constants} summarizes the configuration fields and module-level constants consumed by GEN-04.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Configuration inputs (\texttt{src/rag/config.py}) and constants (\texttt{src/rag/gen/tokens.py}).}
+  \label{tab:config-constants}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{4.0cm} p{3.6cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Symbol} & \textbf{Default / Value} & \textbf{Role in \texttt{GEN-04}} \\
+    \midrule
+    \texttt{LLMConfig.model} & \texttt{"claude-haiku-5-5"} & Forwarded to \texttt{messages.count\_tokens} and hashed into the SHA-256 cache key; never hardcoded. \\
+    \texttt{LLMConfig.timeout\_s} & \texttt{60.0} (seconds) & Passed to \texttt{anthropic.Anthropic(timeout=cfg.timeout\_s, max\_retries=1)} on live cache misses. \\
+    \texttt{LLMConfig.cache} & \texttt{True} (\texttt{False} in E0) & Controls both cache reads and atomic writes under \texttt{data/cache/tokens/}. \\
+    \texttt{VALID\_ROLES} & \texttt{frozenset(\{"system", "user", "assistant"\})} & Enforced by \texttt{\_validate\_and\_split\_messages} before hashing or client invocation. \\
+    \texttt{CACHE\_DIR} & \texttt{Path("data") / "cache" / "tokens"} & Isolated from \texttt{GEN-01}'s \texttt{data/cache/llm/}; already gitignored via \texttt{data/cache/}. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{enumerate}
+  \item \textbf{System-message splitting (\texttt{\_validate\_and\_split\_messages}):}
+  Anthropic's Messages API (\texttt{messages.create} and \texttt{messages.count\_tokens}) rejects \texttt{"role": "system"} inside the \texttt{messages} array and expects \texttt{system} as a separate top-level keyword argument. The helper extracts all \texttt{"system"} turns, joins non-empty system contents in order with \texttt{"\textbackslash{}n\textbackslash{}n"}, and preserves \texttt{"user"} and \texttt{"assistant"} turns in \texttt{other\_messages}.
+  \begin{warnbox}{SDK Contract Subtlety: Omitting Empty \texttt{system}}
+    When \texttt{system\_text} is empty---either no \texttt{"system"} message was supplied or its content was \texttt{""}---\texttt{count\_llm\_tokens} \textbf{omits} \texttt{"system"} from \texttt{request\_kwargs} entirely rather than passing \texttt{system=None}. Sending \texttt{system=None} serializes to JSON \texttt{null} and triggers an HTTP~400 validation error in the Anthropic SDK.
+  \end{warnbox}
+
+  \item \textbf{Deterministic SHA-256 disk caching (\texttt{data/cache/tokens/<sha256>.json}):}
+  Storing token counts under \texttt{data/cache/tokens/} keeps them separated from \texttt{GEN-01}'s completion cache (\texttt{data/cache/llm/}) so neither cache can overwrite or misparse the other. Unlike \texttt{GEN-01} completions, \texttt{effort} and \texttt{max\_tokens} are intentionally excluded from the cache key because those parameters govern \emph{output} generation and do not affect input prompt tokenization.
+\begin{codebox}[language=Python]{Canonical SHA-256 Cache Key Formula (\texttt{\_make\_cache\_key})}
+payload = json.dumps(
+    {"model": model, "messages": normalized_messages},
+    sort_keys=True,
+).encode("utf-8")
+key = hashlib.sha256(payload).hexdigest()
+\end{codebox}
+
+  \item \textbf{Lazy SDK initialization and injectable \texttt{client}:}
+  \texttt{count\_llm\_tokens(messages, cfg, client=None)} accepts an optional \texttt{client}. When \texttt{client} is \texttt{None} and a cache miss occurs, \texttt{\_create\_default\_client(cfg)} lazily imports \texttt{anthropic} and constructs \texttt{anthropic.Anthropic(timeout=cfg.timeout\_s, max\_retries=1)}. Lazy import guarantees that offline test suites and CI pipelines pass even before \texttt{GEN-01} lands \texttt{anthropic} in \texttt{pyproject.toml}, and cache hits succeed with \texttt{client=None} without instantiating an HTTP client at all.
+\end{enumerate}
+
+\subsection{How \texorpdfstring{\texttt{GEN-05} (\texttt{build\_context})}{GEN-05 (build\_context)} Consumes \texorpdfstring{\texttt{GEN-04}}{GEN-04}}
+
+In \texttt{src/rag/gen/context.py}, \texttt{build\_context(hits, cfg)} formats each candidate passage as \texttt{[C<n>] <source line>\textbackslash{}n<chunk.text>} and verifies whether adding it stays within \texttt{cfg.max\_tokens} (\texttt{3000}):
+\begin{itemize}
+  \item In offline unit tests (\texttt{tests/gen/test\_context.py}) and \texttt{FakeLLM} runs (\texttt{tests/ci.yaml}), \texttt{estimate\_llm\_tokens(passage\_text)} supplies deterministic, zero-network token estimates.
+  \item When exact provider-level counts are required (calibration or live budget verification), calling \texttt{count\_llm\_tokens([\{"role": "user", "content": passage\_text\}], llm\_cfg)} returns the cached exact count from Anthropic.
+\end{itemize}
+
+\subsection{Security, Atomic Persistence, and Edge-Case Matrix}
+
+\begin{itemize}
+  \item \textbf{Zero secrets in code, config, or cache:} \texttt{ANTHROPIC\_API\_KEY} is never read, logged, or persisted by \texttt{tokens.py}; the Anthropic SDK reads it directly from the process environment on live calls.
+  \item \textbf{Path-traversal immunity:} Cache filenames are strictly \texttt{<64 lowercase hex chars>.json} produced by \texttt{hashlib.sha256(...).hexdigest()} under \texttt{data/cache/tokens/}. User-controlled prompt text never enters a file path.
+  \item \textbf{Safe deserialization and self-healing atomic writes:} Cache files are parsed exclusively with \texttt{json.loads} (never \texttt{pickle} or \texttt{eval}), validated for exact non-negative integers (\texttt{isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0}), and regenerated via \texttt{tempfile.mkstemp} (\texttt{prefix=".tmp\_tokens\_"}, \texttt{suffix=".json"}) followed by \texttt{Path.replace} if corrupted or truncated (Figure~\ref{fig:token-cache-atomic}).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    stepbox/.style={
+      rectangle, rounded corners=3pt, draw=BorderGray, fill=white,
+      line width=0.6pt, align=center, inner sep=4pt, minimum height=1.28cm
+    },
+    arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.65pt, draw=NavyTitle}
+  ]
+    % --- Row (A): Canonical SHA-256 Cache-Key Payload ---
+    \draw[rounded corners=5pt, draw=AccentBlue!60, fill=SoftSlate, line width=0.8pt]
+      (0.0, 0.35) rectangle (16.0, -3.15);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=AccentBlue]
+      at (0.25, -0.02) {(A) Canonical SHA-256 Cache-Key Derivation (\texttt{\_make\_cache\_key})};
+
+    \node[stepbox, text width=2.95cm] (k1) at (1.85, -1.38)
+      {\textbf{1. Inputs}\\ \texttt{cfg.model}\\ \texttt{normalized\_messages}\\ (role + content order)};
+
+    \node[stepbox, text width=3.40cm] (k2) at (5.85, -1.38)
+      {\textbf{2. Canonical JSON}\\ \texttt{json.dumps(\{model,}\\ \texttt{messages\}, sort\_keys=True)}\\ \texttt{.encode("utf-8")}};
+
+    \node[stepbox, text width=3.05cm] (k3) at (9.95, -1.38)
+      {\textbf{3. SHA-256 Digest}\\ \texttt{hashlib.sha256(...)}\\ \texttt{.hexdigest()}\\ 64 lowercase hex chars};
+
+    \node[stepbox, draw=AccentBlue, fill=TintBlue, text width=3.25cm] (k4) at (13.95, -1.38)
+      {\textbf{4. Safe Cache Path}\\ \texttt{data/cache/tokens/}\\ \texttt{<64-hex>.json}\\ Path-traversal immune};
+
+    \draw[arr] (k1.east) -- (k2.west);
+    \draw[arr] (k2.east) -- (k3.west);
+    \draw[arr] (k3.east) -- (k4.west);
+
+    \node[anchor=center, font=\sffamily\scriptsize, text=MutedSlate] at (8.0, -2.72)
+      {Output-only parameters (\texttt{effort}, \texttt{max\_tokens}) are \textbf{excluded} from the hash so token counts reuse cleanly across effort sweeps.};
+
+    % --- Row (B): Corrupted-JSON Self-Repair & Atomic Persistence ---
+    \draw[rounded corners=5pt, draw=TealAccent!65, fill=SoftSlate, line width=0.8pt]
+      (0.0, -3.60) rectangle (16.0, -8.35);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=TealAccent]
+      at (0.25, -3.96) {(B) Corrupted-JSON Self-Repair and Atomic Write-Then-Replace (\texttt{\_read\_cached\_tokens} $\to$ \texttt{\_write\_cached\_tokens})};
+
+    \node[stepbox, draw=RoseAccent, fill=TintRose, text width=2.95cm] (c1) at (1.85, -5.45)
+      {\textbf{1. Corrupt / Missing}\\ Truncated JSON, array,\\ missing key, bool, or\\ \texttt{input\_tokens < 0}};
+
+    \node[stepbox, draw=AmberAccent, fill=TintAmber, text width=3.40cm] (c2) at (5.85, -5.45)
+      {\textbf{2. Warn \& Recompute}\\ Log \texttt{WARNING}, return\\ \texttt{None} (miss), query\\ \texttt{messages.count\_tokens}};
+
+    \node[stepbox, draw=AccentBlue, fill=white, text width=3.15cm] (c3) at (9.95, -5.45)
+      {\textbf{3. Temp Sibling Write}\\ \texttt{tempfile.mkstemp(}\\ \texttt{dir=parent, prefix=}\\ \texttt{".tmp\_tokens\_")}};
+
+    \node[stepbox, draw=TealAccent, fill=TintTeal, text width=3.25cm] (c4) at (13.95, -5.45)
+      {\textbf{4. Atomic Replace}\\ \texttt{tmp\_path.replace(}\\ \texttt{cache\_path)}\\ POSIX \texttt{rename(2)}};
+
+    \draw[arr] (c1.east) -- (c2.west);
+    \draw[arr] (c2.east) -- (c3.west);
+    \draw[arr] (c3.east) -- (c4.west);
+
+    % --- Bottom Sub-Row inside (B): Guarantee + Exception Cleanup ---
+    \node[stepbox, draw=BorderGray, fill=white, text width=5.4cm, minimum height=0.95cm, align=left]
+      (cguar) at (3.15, -7.52)
+      {\textbf{Crash-Safety Guarantee:} Readers observe either no file or a complete JSON object---never a 0-byte or half-written torn file.};
+
+    \node[stepbox, draw=RoseAccent!80, fill=TintRose!55, dashed, text width=6.4cm, minimum height=0.95cm]
+      (cerr) at (9.95, -7.52)
+      {\textbf{On \texttt{BaseException}:} \texttt{tmp\_path.unlink(missing\_ok=True)}\\ and re-raise (cleans up orphan temp file without harming cache)};
+
+    \draw[arr, draw=RoseAccent] (c3.south) -- node[font=\sffamily\scriptsize, right=2pt, text=RoseAccent] {exception} (cerr.north);
+  \end{tikzpicture}
+  \caption{Content-addressed SHA-256 key derivation (A) and self-healing atomic disk persistence (B) in \texttt{src/rag/gen/tokens.py}.}
+  \label{fig:token-cache-atomic}
+\end{figure}
+
+Table~\ref{tab:edge-cases} details every defensive validation rule and edge-case contract implemented across \texttt{count\_llm\_tokens} and \texttt{estimate\_llm\_tokens}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Input validation and edge-case handling matrix for \texttt{src/rag/gen/tokens.py}.}
+  \label{tab:edge-cases}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.9cm} p{3.5cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Edge Case / Fault Condition} & \textbf{Triggering Input} & \textbf{Enforced Behavior} \\
+    \midrule
+    Non-list or empty \texttt{messages} & \texttt{None}, \texttt{"text"}, \texttt{[]} & Raises \texttt{ValueError} before any cache read or API call (\texttt{calls == 0}). \\
+    Malformed message dict & Non-dict, missing \texttt{role}/\texttt{content}, or extra keys & Raises \texttt{ValueError} naming the index and missing/unexpected keys. \\
+    Invalid role or content type & \texttt{role="tool"}, \texttt{content=123}, empty non-system \texttt{content} & Raises \texttt{ValueError}; empty \texttt{""} content is permitted only on \texttt{"system"} turns. \\
+    System-only message list & \texttt{[\{"role": "system", ...\}]} & Raises \texttt{ValueError} requiring at least one \texttt{"user"} or \texttt{"assistant"} turn. \\
+    Invalid \texttt{cfg} or blank model & Non-\texttt{LLMConfig}, \texttt{model="   "} & Raises \texttt{ValueError} immediately before hashing. \\
+    Bad SDK \texttt{input\_tokens} & \texttt{-5}, \texttt{True}, \texttt{"42"}, \texttt{None} & Raises \texttt{ValueError} without creating or polluting \texttt{data/cache/tokens/}. \\
+    Corrupted disk cache file & Truncated JSON, JSON array, missing key, bool/negative/str count & Logs \texttt{WARNING}, treats as cache miss, recomputes via client, and atomically overwrites file. \\
+    Caller mutates message dict & Editing \texttt{msg["content"]} after call & Normalized copies (\texttt{clean\_msg}) isolate recorded payloads from post-call mutations. \\
+    Missing \texttt{anthropic} package & Uncached call with \texttt{client=None} & Raises explicit \texttt{RuntimeError} explaining \texttt{uv add anthropic} or fake-client injection. \\
+    Non-string or tiny \texttt{text} & \texttt{None}/\texttt{123}; \texttt{""}; \texttt{"a"}, \texttt{"Hi"}, \texttt{U+20B9}, \texttt{"123"} & Non-string raises \texttt{ValueError}; \texttt{""} $\to$ \texttt{0}; 1--3 char strings $\to$ \texttt{1} token floor. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{SHA-256, Canonical JSON, Lazy Import, Dependency Injection, Path Traversal, and Atomic Replace}
+  \begin{itemize}
+    \item \textbf{SHA-256 \& Canonical JSON:} SHA-256 turns any byte stream into a unique 64-hex-character fingerprint; canonical JSON (\texttt{sort\_keys=True}) guarantees identical dictionaries serialize identically regardless of key order. \emph{Example:} \texttt{\{"b": 1, "a": 2\}} and \texttt{\{"a": 2, "b": 1\}} both hash to the same key.
+    \item \textbf{Lazy Import:} Deferring \texttt{import anthropic} inside a helper function until an uncached live call runs. \emph{Example:} CI executes unit tests cleanly even when \texttt{anthropic} is not installed.
+    \item \textbf{Dependency Injection:} Passing an external service (\texttt{client=fake}) as an argument instead of instantiating it inside the function. \emph{Example:} Tests inject \texttt{FakeTokenClient} to inspect exact SDK kwargs offline.
+    \item \textbf{Path Traversal:} An attack where user text containing \texttt{../} escapes a target directory. \emph{Example:} Hashing prompts into \texttt{<64-hex>.json} ensures user text never becomes part of a filename.
+    \item \textbf{Atomic Write (\texttt{mkstemp} + \texttt{Path.replace}):} Writing complete bytes to a temporary file in the same folder and swapping directory entries in one indivisible OS step. \emph{Example:} A \texttt{Ctrl+C} mid-write leaves the prior cache intact rather than truncated.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Test Coverage Breakdown (\texorpdfstring{\texttt{tests/gen/test\_llm\_tokens.py}}{tests/gen/test\_llm\_tokens.py})}
+% ============================================================================
+
+All \textbf{32 unit test cases} (across \textbf{14 test functions}) execute completely offline in $< 0.1\,\text{s}$ using an injectable \texttt{FakeTokenClient} (\texttt{SimpleNamespace(input\_tokens=...)}) and an \texttt{autouse} fixture (\texttt{isolated\_env\_and\_cwd}) that redirects \texttt{data/cache/tokens/} into \texttt{tmp\_path} via \texttt{monkeypatch.chdir(tmp\_path)} and strips \texttt{ANTHROPIC\_API\_KEY} via \texttt{monkeypatch.delenv("ANTHROPIC\_API\_KEY", raising=False)}. Table~\ref{tab:test-breakdown} documents every test function and its exact assertion count.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Complete unit test inventory in \texttt{tests/gen/test\_llm\_tokens.py} (32 total test cases).}
+  \label{tab:test-breakdown}
+  \renewcommand{\arraystretch}{1.20}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}p{5.7cm} r L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Test Function} & \textbf{Cases} & \textbf{What It Verifies} \\
+    \midrule
+    \texttt{test\_\allowbreak single\_\allowbreak system\_\allowbreak message\_\allowbreak split\_\allowbreak to\_\allowbreak top\_\allowbreak level\_\allowbreak param} & 1 & Single \texttt{"system"} turn moves to top-level \texttt{system=...}; \texttt{"system"} never appears inside \texttt{messages=...}. \\
+    \texttt{test\_\allowbreak multiple\_\allowbreak system\_\allowbreak messages\_\allowbreak joined\_\allowbreak in\_\allowbreak order} & 1 & Multiple \texttt{"system"} turns join with \texttt{"\textbackslash{}n\textbackslash{}n"} in input order while preserving non-system turns. \\
+    \texttt{test\_\allowbreak absent\_\allowbreak and\_\allowbreak empty\_\allowbreak system\_\allowbreak messages\_\allowbreak omit\_\allowbreak system\_\allowbreak kwarg} & 1 & Absent and empty (\texttt{""}) system messages omit \texttt{"system"} from SDK kwargs (\texttt{"system" not in kwargs}). \\
+    \texttt{test\_\allowbreak multi\_\allowbreak turn\_\allowbreak user\_\allowbreak assistant\_\allowbreak conversation\_\allowbreak preserved} & 1 & Multi-turn \texttt{user} $\to$ \texttt{assistant} $\to$ \texttt{user} retry conversations preserve exact turn ordering. \\
+    \texttt{test\_\allowbreak disk\_\allowbreak cache\_\allowbreak hit\_\allowbreak skips\_\allowbreak second\_\allowbreak client\_\allowbreak call\_\allowbreak even\_\allowbreak without\_\allowbreak client} & 1 & Second call with identical \texttt{(model, messages)} hits \texttt{data/cache/tokens/<sha256>.json} even when \texttt{client=None}; \texttt{fake.calls == 1}. \\
+    \texttt{test\_\allowbreak cache\_\allowbreak key\_\allowbreak changes\_\allowbreak on\_\allowbreak model\_\allowbreak content\_\allowbreak or\_\allowbreak role\_\allowbreak change} & 1 & Changing \texttt{cfg.model}, message \texttt{content}, or message \texttt{role} yields a distinct SHA-256 key and triggers a fresh call. \\
+    \texttt{test\_\allowbreak cache\_\allowbreak false\_\allowbreak bypasses\_\allowbreak disk\_\allowbreak read\_\allowbreak and\_\allowbreak write} & 1 & \texttt{LLMConfig(cache=False)} skips both reading and writing \texttt{data/cache/tokens/}. \\
+    \texttt{test\_\allowbreak estimate\_\allowbreak llm\_\allowbreak tokens\_\allowbreak empty\_\allowbreak tiny\_\allowbreak prose\_\allowbreak financial\_\allowbreak and\_\allowbreak large} & 1 & \texttt{""} $\to$ \texttt{0}; 1--3 char strings (\texttt{"a"}, \texttt{"Hi"}, \texttt{U+20B9}, \texttt{"123"}) $\to$ \texttt{1}; prose, Indian financial tables (\text{INR\,}crore, \text{INR\,}lakh, \texttt{(1,234)}, em-dash), and $200\times$ strings $\to$ \texttt{len(text) // 4}. \\
+    \texttt{test\_\allowbreak estimate\_\allowbreak llm\_\allowbreak tokens\_\allowbreak rejects\_\allowbreak non\_\allowbreak string} & 4 & Parametrized check rejecting \texttt{None}, \texttt{123}, \texttt{["hello"]}, and \texttt{\{"text": "hi"\}} with explicit \texttt{ValueError}. \\
+    \texttt{test\_\allowbreak count\_\allowbreak llm\_\allowbreak tokens\_\allowbreak rejects\_\allowbreak malformed\_\allowbreak messages} & 11 & Parametrized check rejecting non-list, \texttt{[]}, non-dict entries, missing/extra keys, invalid roles, non-str content, empty user content, and system-only lists (\texttt{fake.calls == 0}). \\
+    \texttt{test\_\allowbreak count\_\allowbreak llm\_\allowbreak tokens\_\allowbreak rejects\_\allowbreak invalid\_\allowbreak config\_\allowbreak and\_\allowbreak bad\_\allowbreak client\_\allowbreak response} & 1 & Rejects non-\texttt{LLMConfig}, blank \texttt{cfg.model}, and invalid \texttt{input\_tokens} (\texttt{-5}, \texttt{True}, \texttt{"42"}, \texttt{None}) without writing cache files. \\
+    \texttt{test\_\allowbreak corrupted\_\allowbreak cache\_\allowbreak file\_\allowbreak recovers\_\allowbreak and\_\allowbreak overwrites\_\allowbreak cleanly} & 6 & Parametrized over truncated JSON, JSON arrays, missing keys, negative ints, booleans, and string counts: logs \texttt{WARNING}, repairs file atomically, and serves subsequent hits from cache. \\
+    \texttt{test\_\allowbreak caller\_\allowbreak message\_\allowbreak mutation\_\allowbreak does\_\allowbreak not\_\allowbreak leak\_\allowbreak and\_\allowbreak offline\_\allowbreak missing\_\allowbreak sdk\_\allowbreak is\_\allowbreak explicit} & 1 & Mutating caller dicts post-call does not alter recorded payloads; missing \texttt{anthropic} raises clear \texttt{RuntimeError} on uncached \texttt{client=None} call. \\
+    \texttt{test\_\allowbreak calibration\_\allowbreak script\_\allowbreak dry\_\allowbreak run\_\allowbreak and\_\allowbreak missing\_\allowbreak key\_\allowbreak guard} & 1 & Runs \texttt{scripts/calibrate\_token\_estimate.py} in \texttt{--dry-run} mode (exit \texttt{0}, zero cache pollution) and live mode without \texttt{ANTHROPIC\_API\_KEY} (exit \texttt{2}). \\
+    \midrule
+    \textbf{Total (14 test functions)} & \textbf{32} & \textbf{100\% offline, deterministic, zero secrets required.} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{Autouse Fixture, Monkeypatching, Parametrized Test, and Test Double}
+  \begin{itemize}
+    \item \textbf{Autouse Fixture (\texttt{@pytest.fixture(autouse=True)}):} Setup code that pytest executes automatically before every test in a file without listing it as a parameter. \emph{Example:} \texttt{isolated\_env\_and\_cwd} isolates every test into a fresh temporary directory.
+    \item \textbf{Monkeypatching:} Temporarily replacing an environment variable, working directory, or built-in function during a single test and restoring it afterward. \emph{Example:} \texttt{monkeypatch.setattr(builtins, "\_\_import\_\_", block\_anthropic)} simulates an environment where \texttt{anthropic} is uninstalled.
+    \item \textbf{Parametrized Test:} Running one test function repeatedly over a table of inputs. \emph{Example:} \texttt{test\_count\_llm\_tokens\_rejects\_malformed\_messages} executes 11 independent cases from a single function body.
+    \item \textbf{Test Double (\texttt{FakeTokenClient}):} A lightweight stand-in object exposing the exact methods a real client provides (\texttt{.messages.count\_tokens(**kwargs)}) while recording arguments in memory instead of calling the network.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{Worked Example and 10-Prompt Calibration Table}
+% ============================================================================
+
+\subsection{Worked End-to-End Trace}
+
+The following trace illustrates exact message splitting, SHA-256 disk caching, and heuristic comparison for a grounded annual-report prompt (ASCII Unicode escapes \texttt{\textbackslash{}u00b7} and \texttt{\textbackslash{}u20b9} evaluate in Python to the exact UTF-8 middle dot and Indian Rupee symbol used in production).
+
+\begin{codebox}[language=Python]{Input \texttt{messages} and \texttt{LLMConfig}}
+cfg = LLMConfig(model="claude-haiku-5-5", cache=True)
+messages = [
+    {"role": "system", "content": "Answer only from <context>. Reply in JSON."},
+    {
+        "role": "user",
+        "content": (
+            "<context>\n"
+            "[C1] Acme Industries Limited \u00b7 FY2025 \u00b7 standalone \u00b7 p. 4\n"
+            "(\u20b9 in crore) Profit for the year: 16,900\n"
+            "</context>\n\n"
+            "Question: What was Acme's standalone profit in FY2025?"
+        ),
+    },
+]
+\end{codebox}
+
+\begin{codebox}[language=Python]{Step 1 --- Split Payload Forwarded to \texttt{client.messages.count\_tokens(...)}}
+{
+    "model": "claude-haiku-5-5",
+    "system": "Answer only from <context>. Reply in JSON.",
+    "messages": [
+        {
+            "role": "user",
+            "content": (
+                "<context>\n[C1] Acme Industries Limited \u00b7 FY2025 \u00b7 standalone "
+                "\u00b7 p. 4\n(\u20b9 in crore) Profit for the year: 16,900\n"
+                "</context>\n\nQuestion: What was Acme's standalone profit in FY2025?"
+            ),
+        }
+    ],
+}
+\end{codebox}
+
+\textbf{Step 2 --- Canonical SHA-256 Cache File (\texttt{data/cache/tokens/<key>.json}):}
+\begin{itemize}
+  \item \textbf{Deterministic path:} \texttt{data/cache/tokens/d204622e3d7dc3d68fafb23d0fb8206226b6382d2b17a67e022cb837e0981742.json}
+  \item \textbf{Offline heuristic comparison:} Joining the non-empty message contents yields \texttt{219} characters, so \texttt{estimate\_llm\_tokens(joined\_text)} returns \texttt{219 // 4 = 54} tokens (versus \texttt{76} cached tokens).
+\end{itemize}
+
+\begin{codebox}[language=json]{Cached JSON File Contents}
+{"input_tokens": 76, "model": "claude-haiku-5-5"}
+\end{codebox}
+
+\subsection{10-Prompt Calibration Pipeline and Results (\texorpdfstring{\texttt{scripts/calibrate\_token\_estimate.py}}{scripts/calibrate\_token\_estimate.py})}
+
+\texttt{scripts/calibrate\_token\_estimate.py} evaluates 10 representative annual-report scenarios (\texttt{P01}--\texttt{P10}) across three measurements: \texttt{count\_llm\_tokens}, completion usage \texttt{tokens\_in}, and \texttt{estimate\_llm\_tokens} (Figure~\ref{fig:calibration-pipeline}). Table~\ref{tab:cli-flags} documents the CLI flags and execution modes.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    pbox/.style={
+      rectangle, rounded corners=3pt, draw=BorderGray, fill=white,
+      line width=0.6pt, align=center, inner sep=4pt
+    },
+    arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.65pt, draw=NavyTitle}
+  ]
+    % --- Outer Pipeline Container ---
+    \draw[rounded corners=5pt, draw=BorderGray, fill=SoftSlate, line width=0.8pt]
+      (0.0, 0.35) rectangle (16.0, -6.25);
+    \node[anchor=west, font=\sffamily\bfseries\footnotesize, text=NavyTitle]
+      at (0.25, -0.02) {Calibration Pipeline --- \texttt{scripts/calibrate\_token\_estimate.py} (10-Prompt Suite: \texttt{P01}--\texttt{P10})};
+
+    % --- Stage 1: Prompt Suite (0.30..3.20, center 1.75) ---
+    \node[pbox, draw=AccentBlue, fill=TintBlue, text width=2.70cm, minimum height=4.15cm, align=left]
+      (psuite) at (1.75, -2.80)
+      {\centering\textbf{1. Prompt Suite}\par\vspace{2pt}\raggedright
+       \texttt{P01--P02}: Short\\
+       \texttt{P03--P04}: Prose\\
+       \texttt{P05--P07}: P\&L / Notes\\
+       \texttt{P08}: IT metrics\\
+       \texttt{P09}: JSON retry\\
+       \texttt{P10}: 5-passage RAG};
+
+    % --- Stage 2: Three Measurement Lanes (4.00..7.90, center 5.95) ---
+    \node[pbox, draw=AccentBlue, fill=TintBlue, text width=3.65cm, minimum height=1.12cm]
+      (pcnt) at (5.95, -1.25)
+      {\textbf{2a. Pre-Flight Count}\\ \texttt{count\_llm\_tokens(msgs, cfg)}\\ (cached SHA-256 + API / DryRun)};
+
+    \node[pbox, draw=NavyTitle, fill=white, text width=3.65cm, minimum height=1.12cm]
+      (pcmp) at (5.95, -2.80)
+      {\textbf{2b. Completion Usage}\\ \texttt{complete(msgs).tokens\_in}\\ (\texttt{get\_llm} or SDK fallback)};
+
+    \node[pbox, draw=TealAccent, fill=TintTeal, text width=3.65cm, minimum height=1.12cm]
+      (pest) at (5.95, -4.35)
+      {\textbf{2c. Offline Estimate}\\ \texttt{estimate\_llm\_tokens(text)}\\ \texttt{max(1, len(text) // 4)}};
+
+    % --- Stage 3: Error Metrics (8.70..11.95, center 10.325) ---
+    \node[pbox, draw=AmberAccent, fill=TintAmber, text width=3.00cm, minimum height=4.15cm, align=left]
+      (perr) at (10.325, -2.80)
+      {\centering\textbf{3. Error Bounds}\par\vspace{3pt}\raggedright
+       API $\Delta = \text{cnt} - \text{in}$\\[2pt]
+       Signed $= \text{est} - \text{cnt}$\\[2pt]
+       Abs $= |\text{est} - \text{cnt}|$\\[2pt]
+       $\%\text{Err} = \frac{\text{Abs}}{\text{cnt}}\times 100$\\[2pt]
+       Agg: MAPE, Med, Max};
+
+    % --- Stage 4: Output Report (12.55..15.70, center 14.125) ---
+    \node[pbox, draw=NavyTitle, fill=white, text width=2.90cm, minimum height=4.15cm, align=left]
+      (pout) at (14.125, -2.80)
+      {\centering\textbf{4. Report}\par\vspace{3pt}\raggedright
+       Markdown table\\ (\texttt{P01..P10})\\[3pt]
+       \texttt{--dry-run} stats:\\
+       MAPE: \textbf{24.2\%}\\
+       Median: \textbf{22.8\%}\\
+       Max: \textbf{42.9\%} (\texttt{P01})\\
+       Max $|\Delta|$: \textbf{0 tok}};
+
+    % --- Fan-out Bus (x = 3.60) ---
+    \draw[line width=0.65pt, draw=NavyTitle] (psuite.east) -- (3.60, -2.80);
+    \draw[line width=0.65pt, draw=NavyTitle] (3.60, -1.25) -- (3.60, -4.35);
+    \draw[arr] (3.60, -1.25) -- (pcnt.west);
+    \draw[arr] (3.60, -2.80) -- (pcmp.west);
+    \draw[arr] (3.60, -4.35) -- (pest.west);
+
+    % --- Fan-in Bus (x = 8.30) ---
+    \draw[line width=0.65pt, draw=NavyTitle] (pcnt.east) -- (8.30, -1.25);
+    \draw[line width=0.65pt, draw=NavyTitle] (pcmp.east) -- (8.30, -2.80);
+    \draw[line width=0.65pt, draw=NavyTitle] (pest.east) -- (8.30, -4.35);
+    \draw[line width=0.65pt, draw=NavyTitle] (8.30, -1.25) -- (8.30, -4.35);
+    \draw[arr] (8.30, -2.80) -- (perr.west);
+
+    % --- Stage 3 -> Stage 4 ---
+    \draw[arr] (perr.east) -- (pout.west);
+
+    % --- Footer Strip ---
+    \node[anchor=center, font=\sffamily\scriptsize, text=MutedSlate] at (8.0, -5.78)
+      {Guards: \texttt{--dry-run} runs in \texttt{TemporaryDirectory} and asserts 100\% cache hits on pass 2 (exit 0); live mode without \texttt{ANTHROPIC\_API\_KEY} exits 2.};
+  \end{tikzpicture}
+  \caption{End-to-end calibration strip implemented in \texttt{scripts/calibrate\_token\_estimate.py} across the 10-prompt financial suite.}
+  \label{fig:calibration-pipeline}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \caption{CLI flags and execution modes in \texttt{scripts/calibrate\_token\_estimate.py}.}
+  \label{tab:cli-flags}
+  \renewcommand{\arraystretch}{1.22}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.4cm} p{2.8cm} L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{CLI Flag / Mode} & \textbf{Exit Code} & \textbf{Behavior} \\
+    \midrule
+    \texttt{--dry-run} & \texttt{0} & Uses \texttt{DryRunSyntheticClient} inside a \texttt{TemporaryDirectory} (words $\sim$1 tok/5--6 letters, 1--3 digit chunks, 2 tok for \texttt{U+20B9}/em-dash/middle-dot, $+7$ base + $+4$/turn + $+4$ system framing) and asserts zero extra \texttt{count\_tokens} calls on a second cached pass. \\
+    \texttt{--model <name>} & \texttt{0} / \texttt{2} & Overrides \texttt{llm.model} loaded from \texttt{config.yaml} (defaults to \texttt{claude-haiku-5-5}). \\
+    Live mode (no flag) & \texttt{0} (key set) / \texttt{2} (missing key or SDK) & Validates \texttt{ANTHROPIC\_API\_KEY} and \texttt{anthropic} package upfront; queries live \texttt{messages.count\_tokens} and \texttt{get\_llm(cfg).complete} (falling back to \texttt{client.messages.create} before \texttt{GEN-01} merges). \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{warnbox}{Pending Live API Calibration Note (No Fabricated Live Numbers)}
+  Table~\ref{tab:calibration-10} was generated offline via \texttt{uv run python scripts/calibrate\_token\_estimate.py --dry-run} (deterministic subword + chat-framing reference model, zero API calls) because \texttt{ANTHROPIC\_API\_KEY} is not set in CI/sandbox environments. Once \texttt{ANTHROPIC\_API\_KEY} is exported, run the live command in Section~\ref{sec:run-commands} to replace these \texttt{--dry-run} measurements with live \texttt{claude-haiku-5-5} API counts.
+\end{warnbox}
+
+\begin{table}[htbp]
+  \centering
+  \caption{10-prompt offline \texttt{--dry-run} calibration results (\texttt{model = claude-haiku-5-5}).}
+  \label{tab:calibration-10}
+  \renewcommand{\arraystretch}{1.18}
+  \setlength{\tabcolsep}{3.5pt}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}p{0.68cm} L r r r r r r r r@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{ID} & \textbf{Prompt Scenario} & \textbf{Chars} & \textbf{Count} & \textbf{\texttt{tokens\_in}} & \textbf{API $\Delta$} & \textbf{Est.} & \textbf{Signed} & \textbf{Abs} & \textbf{\% Err} \\
+    \midrule
+    \texttt{P01} & Short user query (no system) & 64 & 28 & 28 & +0 & 16 & $-12$ & 12 & 42.9\% \\
+    \texttt{P02} & Short closed-book query + system & 334 & 108 & 108 & +0 & 83 & $-25$ & 25 & 23.1\% \\
+    \texttt{P03} & MD\&A English narrative prose & 1,305 & 388 & 388 & +0 & 326 & $-62$ & 62 & 16.0\% \\
+    \texttt{P04} & Directors' Report prose (\text{INR\,}crore, \%) & 1,348 & 414 & 414 & +0 & 337 & $-77$ & 77 & 18.6\% \\
+    \texttt{P05} & Standalone P\&L numeric table & 1,270 & 406 & 406 & +0 & 317 & $-89$ & 89 & 21.9\% \\
+    \texttt{P06} & Standalone vs.\ consolidated trap tables & 1,449 & 474 & 474 & +0 & 362 & $-112$ & 112 & 23.6\% \\
+    \texttt{P07} & Exceptional items (\texttt{(1,234)} and em-dash) & 1,203 & 388 & 388 & +0 & 300 & $-88$ & 88 & 22.7\% \\
+    \texttt{P08} & Multi-passage IT metrics (\text{INR\,}lakh, \%) & 1,571 & 507 & 507 & +0 & 392 & $-115$ & 115 & 22.7\% \\
+    \texttt{P09} & Multi-turn JSON-repair retry prompt & 1,329 & 431 & 431 & +0 & 332 & $-99$ & 99 & 23.0\% \\
+    \texttt{P10} & 5-passage multi-company RAG context & 1,927 & 662 & 662 & +0 & 481 & $-181$ & 181 & 27.3\% \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{notebox}{Summary Statistics (\texttt{--dry-run} Synthetic Reference)}
+  \begin{itemize}
+    \item \textbf{Mean absolute \% error (MAPE):} \texttt{24.2\%} \quad\textperiodcentered\quad \textbf{Median absolute \% error:} \texttt{22.8\%}
+    \item \textbf{Lowest error:} \texttt{16.0\%} (\texttt{P03} --- English MD\&A narrative prose)
+    \item \textbf{Max absolute \% error:} \texttt{42.9\%} (\texttt{P01} --- 64-character single-turn user query where fixed chat-role framing tokens dominate)
+    \item \textbf{Max $|\texttt{count\_llm\_tokens} - \texttt{tokens\_in}|$ delta:} \texttt{0} tokens
+  \end{itemize}
+\end{notebox}
+
+\begin{termnote}{Dry-Run Mode, MAPE, Signed vs.\ Absolute Error, and Chat-Framing Overhead}
+  \begin{itemize}
+    \item \textbf{Dry-Run Mode (\texttt{--dry-run}):} Executing a script's full logic against a local simulator without making network requests or mutating persistent files. \emph{Example:} Running calibration in a temporary folder so \texttt{data/cache/tokens/} stays clean.
+    \item \textbf{MAPE (Mean Absolute Percentage Error):} The average relative error across all test prompts, $\frac{1}{m}\sum_{i=1}^{m}\frac{|\hat{y}_i - y_i|}{y_i}\times 100\%$. \emph{Example:} Averaging the 10 percentage errors in Table~\ref{tab:calibration-10} yields \texttt{24.2\%}.
+    \item \textbf{Signed vs.\ Absolute Error:} Signed error ($\hat{y} - y$) reveals directional bias (negative means underestimation), whereas absolute error ($|\hat{y} - y|$) measures pure magnitude. \emph{Example:} On \texttt{P05}, estimate \texttt{317} vs.\ count \texttt{406} gives signed error \texttt{-89} and absolute error \texttt{89}.
+    \item \textbf{Chat-Framing Overhead:} Extra hidden control tokens inserted by the model provider around \texttt{system}, \texttt{user}, and \texttt{assistant} turn boundaries. \emph{Example:} On 64-char \texttt{P01}, $\sim$11 framing tokens represent nearly 40\% of total tokens.
+  \end{itemize}
+\end{termnote}
+
+% ============================================================================
+\section{How to Run Tests, Smoke Checks, and Calibration}
+\label{sec:run-commands}
+% ============================================================================
+
+From the repository root, run the verification and calibration commands below:
+
+\begin{codebox}[language=bash]{Verification, Lint, Smoke Pipeline, and Calibration Commands}
+# 1. Run GEN-04 offline unit tests (32 tests, no API key needed)
+uv run pytest tests/gen/test_llm_tokens.py -v
+
+# 2. Run the full repository test suite
+uv run pytest
+
+# 3. Run formatting and lint checks
+uv run ruff format --check
+uv run ruff check
+
+# 4. Run the end-to-end offline smoke pipeline (writes .cache/runs/smoke/)
+uv run python -m rag.run --config tests/ci.yaml --name smoke --overwrite
+
+# 5. Run the 10-prompt calibration script in offline dry-run mode
+uv run python scripts/calibrate_token_estimate.py --dry-run
+
+# 6. Run live 10-prompt calibration once ANTHROPIC_API_KEY is exported
+#    (Use `--with anthropic` until GEN-01 merges `anthropic` into pyproject.toml)
+uv run --with anthropic python scripts/calibrate_token_estimate.py
+\end{codebox}
+
+% ============================================================================
+\section{Known Limitations and Mitigations}
+% ============================================================================
+
+Table~\ref{tab:limitations} summarizes the four known operational limitations of GEN-04 and the concrete engineering mitigations enforced across the pipeline.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Known limitations and architectural mitigations in \texttt{GEN-04}.}
+  \label{tab:limitations}
+  \renewcommand{\arraystretch}{1.24}
+  \small
+  \begin{tabularx}{\textwidth}{@{}p{3.6cm} L L@{}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Limitation} & \textbf{Root Cause \& Impact} & \textbf{Mitigation} \\
+    \midrule
+    \textbf{1. Systematic underestimation on Indian financial tables} &
+      \texttt{len(text) // 4} assumes $\sim$4 chars/token (effective on English prose like \texttt{P03} at $\sim$16\% error). In statements (\texttt{P05}--\texttt{P10}), multi-byte Unicode (\texttt{U+20B9}, em-dash, middle dot), Indian digit grouping (\texttt{1,45,000}), negative brackets (\texttt{(1,234)}), and pipes (\texttt{|}) expand to 1--3 tokens per 1--3 chars, causing $\sim$20--28\% underestimation. &
+      Restrict \texttt{estimate\_llm\_tokens} strictly to offline tests, \texttt{FakeLLM} runs, and fast sanity checks; call \texttt{count\_llm\_tokens} whenever exact \texttt{claude-haiku-5-5} budget enforcement is required. \\
+    \addlinespace[4pt]
+    \textbf{2. Invisible chat-framing overhead} &
+      \texttt{estimate\_llm\_tokens(text)} sees only raw characters and omits Anthropic's turn-delimiting tokens (\texttt{system}, \texttt{user}, \texttt{assistant}). On tiny prompts (\texttt{P01}, 64 chars), $\sim$11 framing tokens represent nearly 40\% of total tokens. &
+      On realistic 1,200+ char RAG prompts (\texttt{P03}--\texttt{P10}), framing overhead amortizes to $< 3\%$. Always use \texttt{count\_llm\_tokens} for exact multi-turn message lists. \\
+    \addlinespace[4pt]
+    \textbf{3. Network \& RPM rate-limit dependency} &
+      Although \texttt{messages.count\_tokens} incurs \$0.00 token billing, uncached calls still traverse HTTPS and count against Anthropic's RPM (requests-per-minute) tier limits. &
+      \texttt{GEN-05} (\texttt{issues/GEN-05.md}) counts each candidate passage once instead of running an $O(k^2)$ loop on growing prompts, and \texttt{data/cache/tokens/} makes repeat runs instant and rate-limit-free. \\
+    \addlinespace[4pt]
+    \textbf{4. Tokenizer drift across snapshots} &
+      Cache keys bind \texttt{(cfg.model, normalized\_messages)}. If a floating provider alias ever shifted to a newer snapshot with a modified tokenizer, cached counts under that alias could drift slightly. &
+      Pin explicit versioned model identifiers in \texttt{config.yaml} (e.g., \texttt{claude-haiku-5-5}) to prevent silent alias drift. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{termnote}{RPM Rate Limits, $O(k^2)$ Scaling, and Tokenizer Drift}
+  \begin{itemize}
+    \item \textbf{RPM (Requests Per Minute):} A provider cap on how many API calls an account can send each minute; exceeding it yields HTTP~429 errors. \emph{Example:} Even free endpoints like \texttt{count\_tokens} share an RPM quota, which disk caching protects.
+    \item \textbf{$O(k^2)$ Quadratic Loop:} Counting \texttt{[C1]}, then \texttt{[C1+C2]}, \dots, up to $k$ passages recounts earlier passages repeatedly ($k(k+1)/2$ total text units). \emph{Example:} Counting each passage independently once is linear $O(k)$ instead.
+    \item \textbf{Tokenizer Drift:} A change in how a model splits text when an unversioned alias (such as \texttt{"latest"}) silently moves to a newer model release. \emph{Example:} Pinning \texttt{claude-haiku-5-5} ensures disk-cached token counts match the live model.
+  \end{itemize}
+\end{termnote}
+
+\end{document}
