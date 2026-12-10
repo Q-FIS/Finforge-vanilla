@@ -5,7 +5,9 @@
 % ============================================================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\ifdefined\DeclareUnicodeCharacter
+  \DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\fi
 \usepackage[margin=0.85in]{geometry}
 \usepackage{parskip}
 \usepackage{lmodern}
@@ -565,7 +567,7 @@ Why keep \texttt{estimate\_llm\_tokens(text)} (\texttt{0 if not text else max(1,
 
 \subsection{Why Domain Calibration Is Mandatory}
 
-A heuristic without measured error bounds is a guess, not engineering. Running \texttt{scripts/calibrate\_token\_estimate.py} across 10 representative annual-report prompts (Figure~\ref{fig:calibration-pipeline}) exposes \textbf{two distinct error regimes} (Table~\ref{tab:error-regimes}).
+A heuristic without measured error bounds is a guess, not engineering. Running \texttt{scripts/\allowbreak calibrate\_token\_estimate.py} across 10 representative annual-report prompts (Figure~\ref{fig:calibration-pipeline}) exposes \textbf{two distinct error regimes} (Table~\ref{tab:error-regimes}).
 
 \begin{figure}[htbp]
   \centering
@@ -679,7 +681,7 @@ A heuristic without measured error bounds is a guess, not engineering. Running \
 
 \subsection{Determinism and Canonical Serialization}
 
-Token counting is a \textbf{pure mathematical function} of \texttt{(model, messages)}: given the exact same model identifier and message list, the input token count is deterministic. Caching its output on disk (\texttt{data/cache/tokens/<sha256>.json}) turns an $O(\text{network RTT})$ operation into an $O(1)$ local filesystem lookup ($< 1\,\text{ms}$).
+Token counting is a \textbf{pure mathematical function} of \texttt{(model, messages)}: given the exact same model identifier and message list, the input token count is deterministic. Caching its output on disk (\texttt{data/cache/\allowbreak tokens/<sha256>.json}) turns an $O(\text{network RTT})$ operation into an $O(1)$ local filesystem lookup ($< 1\,\text{ms}$).
 
 To prevent \textbf{cache collisions} and \textbf{cache poisoning}, every variable that affects the output---and \emph{only} those variables---must enter the hash canonically:
 
@@ -716,7 +718,7 @@ Table~\ref{tab:cache-key-design} explains why each design choice in the cache ke
 
 Writing directly via \texttt{cache\_path.write\_text(...)} is unsafe if a process is interrupted (\texttt{Ctrl+C}, out-of-memory kill, or parallel pytest workers): a reader could observe a 0-byte or half-written JSON file. Instead, \texttt{src/rag/gen/tokens.py} implements the POSIX \textbf{write-to-temp-then-rename} sequence illustrated in Figure~\ref{fig:token-cache-atomic}:
 \begin{enumerate}
-  \item \texttt{tempfile.mkstemp(dir=cache\_path.parent, prefix=".tmp\_tokens\_", suffix=".json")} creates a unique sibling file on the \textbf{same filesystem}.
+  \item \texttt{tempfile.mkstemp(\allowbreak dir=cache\_path.parent, prefix=".tmp\_tokens\_", suffix=".json")} creates a unique sibling file on the \textbf{same filesystem}.
   \item Full JSON bytes are written and flushed via \texttt{os.fdopen(fd, "w", encoding="utf-8")}.
   \item \texttt{tmp\_path.replace(cache\_path)} invokes POSIX \texttt{rename(2)}, atomically swapping the directory entry so readers see either no file or the complete JSON file---never a torn write.
   \item Defensive read validation (\texttt{\_read\_cached\_tokens}) still guards against manual disk corruption by logging a \texttt{WARNING} and self-healing on the next call.
@@ -842,11 +844,11 @@ class FakeTokenClient:
         return SimpleNamespace(input_tokens=self.return_tokens)
 \end{codebox}
 
-Because \texttt{count\_llm\_tokens} interacts with \texttt{client} exclusively through the narrow contract \texttt{client.messages.count\_tokens(**kwargs).input\_tokens}:
+Because \texttt{count\_llm\_tokens} interacts with \texttt{client} exclusively through the narrow contract \texttt{client.messages.\allowbreak count\_tokens(**kwargs).\allowbreak input\_tokens}:
 \begin{itemize}
   \item Unit tests inspect \texttt{fake.recorded\_kwargs} to prove \texttt{system} splitting and omitted empty \texttt{system} arguments with \textbf{exact structural equality}.
   \item Unit tests inspect \texttt{fake.calls} (\texttt{== 1} after two identical calls, even when the second call passes \texttt{client=None}) to prove disk caching short-circuits network and SDK initialization.
-  \item Combining \texttt{monkeypatch.chdir(tmp\_path)} with \texttt{monkeypatch.delenv("ANTHROPIC\_API\_KEY", raising=False)} proves mathematically that unit tests neither touch the real \texttt{data/cache/} directory nor depend on environment secrets.
+  \item Combining \texttt{monkeypatch.chdir(tmp\_path)} with \texttt{monkeypatch.delenv(\allowbreak "ANTHROPIC\_API\_KEY", raising=False)} proves mathematically that unit tests neither touch the real \texttt{data/cache/} directory nor depend on environment secrets.
 \end{itemize}
 
 \begin{termnote}{Dependency Injection, Structural Duck Typing, and Hermetic Test Isolation}

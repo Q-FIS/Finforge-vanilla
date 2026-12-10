@@ -5,7 +5,9 @@
 % ============================================================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
-\DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\ifdefined\DeclareUnicodeCharacter
+  \DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+\fi
 \usepackage[margin=0.85in]{geometry}
 \usepackage{parskip}
 \usepackage{lmodern}
@@ -226,7 +228,7 @@ PDF -> 1. parse -> 2. clean -> 3. chunk -> 4. metadata -> 5. embed
 \begin{itemize}
   \item \textbf{Upstream (\texttt{REP-04}, \texttt{src/rag/rep/tokens.py}):} Counts tokens using the \emph{embedding} model's HuggingFace tokenizer (\texttt{BAAI/bge-small-en-v1.5} or \texttt{intfloat/e5-small-v2}) to keep chunks within the 512-token embedding window.
   \item \textbf{This module (\texttt{GEN-04}, \texttt{src/rag/gen/tokens.py}):} Counts tokens the way our \emph{generation} model (\texttt{claude-haiku-5-5}) counts them, because embedding tokenizers and LLM tokenizers use completely different vocabularies, subword merge tables, and chat-framing tokens.
-  \item \textbf{Downstream (\texttt{GEN-05}, \texttt{src/rag/gen/context.py}):} Enforces \texttt{ContextConfig.max\_tokens = 3000} when packing retrieved chunks \texttt{[C1]}, \texttt{[C2]}, \dots{} into \texttt{<context>...</context>}, recording each passage's \texttt{Passage.n\_tokens}, the total \texttt{Context.n\_tokens}, and any over-budget chunks in \texttt{Context.dropped} as \texttt{(chunk\_id, "budget")} rather than silently slicing financial tables in half.
+  \item \textbf{Downstream (\texttt{GEN-05}, \texttt{src/rag/gen/context.py}):} Enforces \texttt{ContextConfig.\allowbreak max\_tokens = 3000} when packing retrieved chunks \texttt{[C1]}, \texttt{[C2]}, \dots{} into \texttt{<context>...</context>}, recording each passage's \texttt{Passage.n\_tokens}, the total \texttt{Context.n\_tokens}, and any over-budget chunks in \texttt{Context.dropped} as \texttt{(chunk\_id, "budget")} rather than silently slicing financial tables in half.
 \end{itemize}
 
 GEN-04 provides two complementary entry points so every environment---live production runs, cached re-runs, unit tests, and continuous integration (CI)---has an appropriate way to measure LLM tokens (Table~\ref{tab:entry-points}).
@@ -440,8 +442,8 @@ key = hashlib.sha256(payload).hexdigest()
 
 In \texttt{src/rag/gen/context.py}, \texttt{build\_context(hits, cfg)} formats each candidate passage as \texttt{[C<n>] <source line>\textbackslash{}n<chunk.text>} and verifies whether adding it stays within \texttt{cfg.max\_tokens} (\texttt{3000}):
 \begin{itemize}
-  \item In offline unit tests (\texttt{tests/gen/test\_context.py}) and \texttt{FakeLLM} runs (\texttt{tests/ci.yaml}), \texttt{estimate\_llm\_tokens(passage\_text)} supplies deterministic, zero-network token estimates.
-  \item When exact provider-level counts are required (calibration or live budget verification), calling \texttt{count\_llm\_tokens([\{"role": "user", "content": passage\_text\}], llm\_cfg)} returns the cached exact count from Anthropic.
+  \item In offline unit tests (\texttt{tests/gen/test\_context.py}) and \texttt{FakeLLM} runs (\texttt{tests/ci.yaml}), \texttt{estimate\_llm\_tokens(\allowbreak passage\_text)} supplies deterministic, zero-network token estimates.
+  \item When exact provider-level counts are required (calibration or live budget verification), calling \texttt{count\_llm\_tokens(\allowbreak [\{"role": "user", "content": passage\_text\}], llm\_cfg)} returns the cached exact count from Anthropic.
 \end{itemize}
 
 \subsection{Security, Atomic Persistence, and Edge-Case Matrix}
@@ -449,7 +451,7 @@ In \texttt{src/rag/gen/context.py}, \texttt{build\_context(hits, cfg)} formats e
 \begin{itemize}
   \item \textbf{Zero secrets in code, config, or cache:} \texttt{ANTHROPIC\_API\_KEY} is never read, logged, or persisted by \texttt{tokens.py}; the Anthropic SDK reads it directly from the process environment on live calls.
   \item \textbf{Path-traversal immunity:} Cache filenames are strictly \texttt{<64 lowercase hex chars>.json} produced by \texttt{hashlib.sha256(...).hexdigest()} under \texttt{data/cache/tokens/}. User-controlled prompt text never enters a file path.
-  \item \textbf{Safe deserialization and self-healing atomic writes:} Cache files are parsed exclusively with \texttt{json.loads} (never \texttt{pickle} or \texttt{eval}), validated for exact non-negative integers (\texttt{isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0}), and regenerated via \texttt{tempfile.mkstemp} (\texttt{prefix=".tmp\_tokens\_"}, \texttt{suffix=".json"}) followed by \texttt{Path.replace} if corrupted or truncated (Figure~\ref{fig:token-cache-atomic}).
+  \item \textbf{Safe deserialization and self-healing atomic writes:} Cache files are parsed exclusively with \texttt{json.loads} (never \texttt{pickle} or \texttt{eval}), validated for exact non-negative integers (\texttt{isinstance(\allowbreak tokens, int)} \texttt{and not isinstance(\allowbreak tokens, bool)} \texttt{and tokens >= 0}), and regenerated via \texttt{tempfile.mkstemp} (\texttt{prefix=".tmp\_tokens\_"}, \texttt{suffix=".json"}) followed by \texttt{Path.replace} if corrupted or truncated (Figure~\ref{fig:token-cache-atomic}).
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -565,7 +567,7 @@ Table~\ref{tab:edge-cases} details every defensive validation rule and edge-case
 \section{Test Coverage Breakdown (\texorpdfstring{\texttt{tests/gen/test\_llm\_tokens.py}}{tests/gen/test\_llm\_tokens.py})}
 % ============================================================================
 
-All \textbf{32 unit test cases} (across \textbf{14 test functions}) execute completely offline in $< 0.1\,\text{s}$ using an injectable \texttt{FakeTokenClient} (\texttt{SimpleNamespace(input\_tokens=...)}) and an \texttt{autouse} fixture (\texttt{isolated\_env\_and\_cwd}) that redirects \texttt{data/cache/tokens/} into \texttt{tmp\_path} via \texttt{monkeypatch.chdir(tmp\_path)} and strips \texttt{ANTHROPIC\_API\_KEY} via \texttt{monkeypatch.delenv("ANTHROPIC\_API\_KEY", raising=False)}. Table~\ref{tab:test-breakdown} documents every test function and its exact assertion count.
+All \textbf{32 unit test cases} (across \textbf{14 test functions}) execute completely offline in $< 0.1\,\text{s}$ using an injectable \texttt{FakeTokenClient} (\texttt{SimpleNamespace(\allowbreak input\_tokens=...)}) and an \texttt{autouse} fixture (\texttt{isolated\_env\_and\_cwd}) that redirects \texttt{data/cache/tokens/} into \texttt{tmp\_path} via \texttt{monkeypatch.chdir(tmp\_path)} and strips \texttt{ANTHROPIC\_API\_KEY} via \texttt{monkeypatch.delenv(\allowbreak "ANTHROPIC\_API\_KEY", raising=False)}. Table~\ref{tab:test-breakdown} documents every test function and its exact assertion count.
 
 \begin{table}[htbp]
   \centering
@@ -651,8 +653,8 @@ messages = [
 
 \textbf{Step 2 --- Canonical SHA-256 Cache File (\texttt{data/cache/tokens/<key>.json}):}
 \begin{itemize}
-  \item \textbf{Deterministic path:} \texttt{data/cache/tokens/d204622e3d7dc3d68fafb23d0fb8206226b6382d2b17a67e022cb837e0981742.json}
-  \item \textbf{Offline heuristic comparison:} Joining the non-empty message contents yields \texttt{219} characters, so \texttt{estimate\_llm\_tokens(joined\_text)} returns \texttt{219 // 4 = 54} tokens (versus \texttt{76} cached tokens).
+  \item \textbf{Deterministic path:}\newline \texttt{data/cache/tokens/d204622e3d7dc3d68fafb23d0fb8206226b6382d2b17a67e022cb837e0981742.json}
+  \item \textbf{Offline heuristic comparison:} Joining the non-empty message contents yields \texttt{219} characters, so\newline \texttt{estimate\_llm\_tokens(joined\_text)} returns \texttt{219 // 4 = 54} tokens (versus \texttt{76} cached tokens).
 \end{itemize}
 
 \begin{codebox}[language=json]{Cached JSON File Contents}
