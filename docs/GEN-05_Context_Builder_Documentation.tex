@@ -1,0 +1,595 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.85in,top=0.9in,bottom=0.9in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable,skins}
+
+% ---------------------------------------------------------------------------
+% Color Palette & Hyperref Setup
+% ---------------------------------------------------------------------------
+\definecolor{NavyPrimary}{HTML}{1B365D}
+\definecolor{TealAccent}{HTML}{0E7490}
+\definecolor{AmberAccent}{HTML}{B45309}
+\definecolor{SlateBg}{HTML}{F8FAFC}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+\definecolor{CodeBg}{HTML}{F1F5F9}
+\definecolor{CodeKeyword}{HTML}{1D4ED8}
+\definecolor{CodeString}{HTML}{047857}
+\definecolor{CodeComment}{HTML}{64748B}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=NavyPrimary,
+    urlcolor=TealAccent,
+    citecolor=NavyPrimary,
+    pdftitle={GEN-05 Context Builder and Relevance-Aware Compression},
+    pdfauthor={Finforge RAG Project},
+}
+
+% ---------------------------------------------------------------------------
+% Headers and Footers
+% ---------------------------------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{CodeComment}{Finforge RAG Project --- Technical Documentation}}
+\fancyhead[R]{\small\textcolor{CodeComment}{GEN-05: Context Builder}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% ---------------------------------------------------------------------------
+% Code Listings Styling
+% ---------------------------------------------------------------------------
+\lstdefinestyle{finforgepy}{
+    language=Python,
+    backgroundcolor=\color{CodeBg},
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{CodeKeyword}\bfseries,
+    stringstyle=\color{CodeString},
+    commentstyle=\color{CodeComment}\itshape,
+    numberstyle=\tiny\color{CodeComment},
+    numbers=left,
+    numbersep=6pt,
+    frame=single,
+    rulecolor=\color{BorderGray},
+    breaklines=true,
+    breakatwhitespace=true,
+    showstringspaces=false,
+    tabsize=4,
+    aboveskip=8pt,
+    belowskip=8pt,
+    literate={·}{{\textperiodcentered}}1 {₹}{{INR }}1 {—}{{---}}1
+}
+\lstset{style=finforgepy}
+
+% ---------------------------------------------------------------------------
+% Callout Boxes
+% ---------------------------------------------------------------------------
+\newtcolorbox{calloutbox}[2][NavyPrimary]{
+    colback=SlateBg,
+    colframe=#1,
+    boxrule=0.8pt,
+    arc=2pt,
+    left=8pt,
+    right=8pt,
+    top=6pt,
+    bottom=6pt,
+    title={\bfseries\small #2},
+    breakable
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\emergencystretch=2.5em
+\setlength{\LTcapwidth}{\textwidth}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+% Title Page
+% ---------------------------------------------------------------------------
+\begin{titlepage}
+    \centering
+    \vspace*{1.2cm}
+    {\large\textsc{Finforge Vanilla RAG --- Generation Team (GEN-05)}\par}
+    \vspace{0.5cm}
+    \rule{\textwidth}{1.5pt}\\[0.5cm]
+    {\Huge\bfseries\textcolor{NavyPrimary}{GEN-05 Context Builder \&\\Relevance-Aware Context Compression}\par}
+    \vspace{0.3cm}
+    {\Large\textcolor{TealAccent}{Technical Architecture, Implementation, and Verification Report}\par}
+    \rule{\textwidth}{1.5pt}\\[1.2cm]
+
+    \begin{tabularx}{0.88\textwidth}{@{}l >{\raggedright\arraybackslash}X@{}}
+        \toprule
+        \textbf{Repository} & \texttt{Finforge-vanilla} (\texttt{src/rag/gen/context.py}) \\
+        \textbf{Issue} & \texttt{GEN-05} (Context Builder) + Proposed Compression Extension \\
+        \textbf{Upstream Dependencies} & \texttt{GEN-04} (\texttt{src/rag/gen/tokens.py}), \texttt{GEN-01} (\texttt{src/rag/gen/llm.py}), \texttt{REP-10} \\
+        \textbf{Downstream Consumers} & \texttt{GEN-07} (\texttt{generate\_answer}), \texttt{GEN-09} (\texttt{validate\_citations}), \texttt{GEN-12}, \texttt{run.py} \\
+        \textbf{Test Suite} & 110 tests passing (27 new GEN-05 \& compression tests) \\
+        \bottomrule
+    \end{tabularx}
+
+    \vfill
+    {\normalsize
+    Prepared for integration and review of \texttt{GEN-05} alongside the proposed\\
+    \textbf{Relevance-Aware Context Compression} extension.\\[0.4cm]
+    December 2026
+    }
+\end{titlepage}
+
+{\setlength{\parskip}{0.1em}\tableofcontents}
+\newpage
+
+% ===========================================================================
+\section{Introduction}
+% ===========================================================================
+
+\subsection{What GEN-05 Is}
+In the \texttt{Finforge-vanilla} Retrieval-Augmented Generation (RAG) system, \texttt{GEN-05} implements Stage~7 of the ten-step question-answering pipeline: the \textbf{context builder} (\texttt{build\_context} in \texttt{src/rag/gen/context.py}). Its responsibility is to take the top-$k$ retrieved \texttt{Hit} objects (by default $k=5$ in \texttt{config.yaml}) and assemble them into a structured, citation-ready \texttt{<context>...</context>} block for the downstream language model (\texttt{claude-haiku-5-5}).
+
+Every included chunk receives:
+\begin{enumerate}[leftmargin=1.5em]
+    \item A sequential citation tag (\texttt{[C1]}, \texttt{[C2]}, \dots) with no gaps, regardless of whether intermediate hits were skipped.
+    \item A metadata source line containing company identifier/name, financial year (\texttt{fy}), statement basis (\texttt{standalone} or \texttt{consolidated}), last section heading (\texttt{section\_path[-1]}), and 1-based physical PDF page number (\texttt{page\_start}).
+    \item The passage text separated by a newline.
+\end{enumerate}
+
+\subsection{Why a Context Builder Is Required in a RAG Pipeline}
+Financial question answering over 300+ page Indian corporate annual reports (e.g., Infosys, Asian Paints, Titan Company) suffers from two acute failure modes if raw chunks are concatenated naively:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Statement-basis and period confusion:} A consolidated Profit \& Loss statement (e.g., page~3, INR 18,200 crore) and a standalone Profit \& Loss statement (e.g., page~4, INR 16,900 crore) share nearly identical row labels. Without an explicit source header above each passage, the LLM cannot reliably distinguish entity, financial year, or reporting basis.
+    \item \textbf{Unverifiable claims:} Downstream citation validation (\texttt{GEN-09}) checks every \texttt{[C<n>]} tag, quote, and numerical figure against the exact passages placed in the prompt. Consistent tagging and provenance tracking via \texttt{Context.passages} and \texttt{Context.dropped} are therefore essential for hallucination detection and failure tracing (\texttt{EVAL-08}).
+\end{itemize}
+
+\subsection{The Problem of Limited LLM Context Windows}
+Although modern LLMs advertise large context limits, Finforge enforces a strict default passage budget of \texttt{ContextConfig.max\_tokens = 3000}. Keeping the retrieved context compact controls API cost, reduces latency, and mitigates attention degradation across long prompts (as studied in \emph{Lost in the Middle}, Liu et al., 2024, and tested in \texttt{GEN-12}). Consequently, \texttt{build\_context} must guarantee that the rendered \texttt{<context>} block never exceeds \texttt{cfg.max\_tokens}.
+
+% ===========================================================================
+\section{Original Problem}
+% ===========================================================================
+
+\subsection{The Token-Budget Problem}
+Retrieved chunks vary substantially in length. Multi-column financial tables, footnote schedules, and Management Discussion \& Analysis (MD\&A) sections can each consume hundreds or thousands of LLM tokens, particularly because Indian currency symbols (\texttt{INR}/Rupee), em-dashes (\texttt{---}), and Indian comma grouping (\texttt{1,45,000}) fragment into more subword tokens than plain English prose.
+
+Prior to completing \texttt{GEN-05}, \texttt{src/rag/gen/context.py} contained a stub (\texttt{STUB(GEN-05)}) that included every hit unconditionally, omitted source metadata headers, measured tokens by whitespace word splitting, and recorded nothing in \texttt{Context.dropped}.
+
+\subsection{Why Blindly Dropping Passages Loses Important Information}
+Under the standard \texttt{GEN-05} specification, any passage after the first whose formatted length exceeds the remaining token budget is dropped whole and recorded in \texttt{Context.dropped} as \texttt{(chunk\_id, "budget")}. While avoiding naive mid-table truncation (because half a table without its column headers is misleading), hard dropping creates an undesirable failure mode:
+\begin{itemize}[leftmargin=1.5em]
+    \item Suppose Passage~1 fits cleanly (e.g., 1,800 tokens), leaving 1,200 tokens of budget.
+    \item Suppose Passage~2 is 1,500 tokens long, contains 25 lines of footnote boilerplate, \emph{and} contains the exact answer sentence or figure required by the user's question.
+    \item Because $1500 > 1200$, standard \texttt{GEN-05} drops Passage~2 completely, causing \texttt{EVAL-08} to label the failure as \texttt{DROPPED} and forcing the LLM to return \texttt{insufficient\_evidence} or miss key qualifications.
+\end{itemize}
+
+% ===========================================================================
+\section{Existing Architecture}
+% ===========================================================================
+
+\subsection{Retrieval-to-Context Pipeline}
+In \texttt{src/rag/run.py}, the per-question execution flow connects retrieval, context building, generation, citation checking, and failure tracing:
+\begin{center}
+\resizebox{\textwidth}{!}{$%
+\texttt{retrieve()} \;\longrightarrow\; \texttt{hits[:k]} \;\longrightarrow\; \texttt{build\_context()} \;\longrightarrow\; \texttt{Context} \;\longrightarrow\; \texttt{generate\_answer()} \;\longrightarrow\; \texttt{validate\_citations()}%
+$}
+\end{center}
+
+\subsection{Core Data Types and Configuration}
+The shared data contracts live in \texttt{src/rag/schema.py} and \texttt{src/rag/config.py}:
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Type} & \textbf{Module} & \textbf{Role in Context Construction} \\
+\midrule
+\texttt{Chunk} & \texttt{rag.schema} & Immutable retrieval unit with \texttt{chunk\_id}, \texttt{doc\_id}, \texttt{text}, \texttt{page\_start}, \texttt{page\_end}, \texttt{section\_path}, \texttt{company}, \texttt{fy}, and \texttt{basis}. \texttt{Chunk.text} must never be mutated. \\
+\texttt{Hit} & \texttt{rag.schema} & Retrieval result wrapping \texttt{chunk: Chunk}, \texttt{score: float}, \texttt{rank: int} (1-based), and \texttt{method}. \\
+\texttt{Passage} & \texttt{rag.schema} & Included prompt passage holding \texttt{tag}, \texttt{chunk}, \texttt{n\_tokens}, \texttt{truncated}, plus optional extension fields \texttt{compressed}, \texttt{summary}, \texttt{relevance\_score}, and property \texttt{content}. \\
+\texttt{Context} & \texttt{rag.schema} & Output of \texttt{build\_context}: \texttt{passages}, rendered \texttt{text} (\texttt{<context>...</context>}), total \texttt{n\_tokens}, and \texttt{dropped} list of \texttt{(chunk\_id, reason)}. \\
+\texttt{ContextConfig} & \texttt{rag.config} & Configuration dataclass specifying \texttt{max\_tokens=3000}, \texttt{order="rank"}, and opt-in compression settings. \\
+\bottomrule
+\end{tabularx}
+\caption{Core data models and configuration types used by \texttt{GEN-05}.}
+\end{table}
+
+\subsection{Relationship with GEN-04 Token Counting}
+\texttt{REP-04} (\texttt{src/rag/rep/tokens.py}) measures tokens using the \emph{embedding} model's tokenizer, whereas \texttt{GEN-04} (\texttt{src/rag/gen/tokens.py}, implemented on branch \texttt{origin/feat/gen-04-token-counting}) provides LLM-side token counting via:
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{estimate\_llm\_tokens(text: str) -> int}: offline heuristic returning $0$ for empty strings and $\max(1, \lfloor \text{len}(text) / 4 \rfloor)$ otherwise.
+    \item \texttt{count\_llm\_tokens(messages, cfg, client=None)}: exact count via Anthropic's \texttt{messages.\allowbreak count\_\allowbreak tokens} endpoint with SHA-256 disk caching under \texttt{data/cache/tokens/}.
+\end{itemize}
+Because \texttt{GEN-04} resides on a separate feature branch not yet merged into \texttt{main}, \texttt{src/rag/gen/context.py} imports \texttt{count\_llm\_tokens} and \texttt{estimate\_llm\_tokens} from \texttt{rag.gen.tokens} inside a \texttt{try/except ImportError} guard, falling back cleanly to the identical $\max(1, \lfloor \text{len}(text)/4 \rfloor)$ formula when \texttt{rag.gen.tokens} is absent.
+
+% ===========================================================================
+\section{GEN-05 Implementation}
+% ===========================================================================
+
+\subsection{Step-by-Step Context-Building Algorithm}
+Given \texttt{hits: list[Hit]} and \texttt{cfg: ContextConfig}:
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Order validation:} Verify \texttt{cfg.order == "rank"}. If \texttt{cfg.order} starts with \texttt{"gold\_at:"}, raise \texttt{NotImplementedError} so \texttt{GEN-12} E8 implements positional reordering explicitly without silent misbehavior.
+    \item \textbf{Token-counter resolution:} Select \texttt{token\_counter} if supplied, else \texttt{count\_llm\_tokens} when an active non-fake \texttt{LLMConfig} is provided and \texttt{GEN-04} is available, else \texttt{estimate\_llm\_tokens}.
+    \item \textbf{Constant overhead measurement:} Measure the empty wrapper \texttt{"<context>\textbackslash n</context>"} once (\texttt{wrapper\_tokens}) and the inter-passage blank-line separator \texttt{"\textbackslash n\textbackslash n"} once (\texttt{sep\_tokens}).
+    \item \textbf{Iterative rank-order pass:} For each \texttt{hit} at index \texttt{idx}:
+    \begin{enumerate}[label=\alph*.,leftmargin=1.5em]
+        \item Assign the next continuous tag \texttt{tag = f"C\{len(passages) + 1\}"}.
+        \item Format the header and body via \texttt{\_format\_passage}.
+        \item Count tokens for this formatted passage \emph{once} (\texttt{passage\_tokens = count\_fn(formatted)}).
+        \item If \texttt{\_fits\_budget(...)} holds, append \texttt{Passage(tag, hit.chunk, passage\_tokens)} to \texttt{passages} and update \texttt{used\_tokens}.
+        \item Otherwise, if \texttt{cfg.compression\_enabled} is \texttt{False} and \texttt{idx == 0} with \texttt{not passages}, apply first-passage truncation (\texttt{\_truncate\_first\_passage}) and mark \texttt{truncated=True}.
+        \item Otherwise (when compression is disabled), append \texttt{(hit.chunk.chunk\_id, "budget")} to \texttt{dropped} and continue to check later, potentially smaller passages.
+    \end{enumerate}
+    \item \textbf{Final assembly:} Join included passages with \texttt{"\textbackslash n\textbackslash n"} and wrap in \texttt{"<context>\textbackslash n...\textbackslash n</context>"} (or \texttt{"<context>\textbackslash n</context>"} when empty).
+\end{enumerate}
+
+\subsection{Passage Formatting and Source Metadata}
+\texttt{\_format\_header} constructs:
+\[
+\texttt{[C<n>] <company> \textperiodcentered\ <fy> \textperiodcentered\ <basis> \textperiodcentered\ <last heading> \textperiodcentered\ p. <page\_start>}
+\]
+Any empty component (e.g., empty \texttt{fy}, empty \texttt{section\_path}, \texttt{page\_start <= 0}, or \texttt{basis == "none"}) is omitted cleanly so no dangling separators appear. Until \texttt{REP-10} attaches full company names to chunks, \texttt{\_resolve\_company\_name} uses \texttt{chunk.company}, while already checking \texttt{getattr(chunk, "company\_name", "")} and an optional \texttt{company\_names} dictionary for zero-friction \texttt{REP-10} integration.
+
+\subsection{Token Counting, Budget Equations, and Single-Pass Guarantee}
+To guarantee that the final rendered \texttt{<context>} block never exceeds \texttt{cfg.max\_tokens} while counting each passage \emph{only once} (avoiding $O(k^2)$ prompt re-counting), let $W$ be \texttt{wrapper\_tokens}, $S$ be \texttt{sep\_tokens}, and $P_i$ be the token count of the $i$-th included passage. At candidate step $m$, the projected token total is:
+\begin{equation}
+T_{\text{proj}} = W + \sum_{i=1}^{m-1} (P_i + S_{\text{sep}, i}) + S_{\text{next}} + P_{\text{cand}} \le B_{\max}
+\end{equation}
+where $S_{\text{next}} = S$ if $m > 1$ else $0$, and $B_{\max} = \texttt{cfg.max\_tokens}$.
+
+When using \texttt{estimate\_llm\_tokens} ($\lfloor L / 4 \rfloor$), summing individual floor divisions can underestimate the floor division of the concatenated string by up to $0.75$ tokens per passage. Therefore, when \texttt{track\_chars} is \texttt{True}, \texttt{\_fits\_budget} simultaneously tracks cumulative character length $C_{\text{proj}}$ in $O(1)$ without re-tokenizing:
+\begin{equation}
+\max\!\left(1, \left\lfloor \frac{C_{\text{proj}}}{4} \right\rfloor\right) \le B_{\max}, \qquad C_{\text{proj}} = C_{\text{used}} + (2 \text{ if } m > 1 \text{ else } 0) + \text{len}(\text{formatted})
+\end{equation}
+This mathematically prevents rounding drift from ever pushing \texttt{estimate\_llm\_tokens(context.text)} over \texttt{cfg.max\_tokens}.
+
+\subsection{First-Passage Truncation}
+If the very first hit alone exceeds $B_{\max} - W$ (and compression is disabled), \texttt{\_truncate\_first\_passage} keeps the source header intact and runs binary search over character offsets snapped to whitespace boundaries (\texttt{\_snap\_word\_boundary}) to select the longest body prefix (with \texttt{"..."} suffix) fitting inside the budget. The original \texttt{hit.chunk.text} is left untouched, and \texttt{Passage.truncated} is set to \texttt{True}.
+
+% ===========================================================================
+\section{Proposed Architectural Improvement: Relevance-Aware Compression}
+% ===========================================================================
+
+\subsection{Motivation and Selection Mechanism}
+Rather than unconditionally discarding every oversized passage at rank $r \ge 2$ (or truncating blindly), the extension introduces a two-stage gate controlled by \texttt{ContextConfig.compression\_enabled} (default \texttt{False} to preserve exact \texttt{GEN-05} behavior):
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Minimum Budget Pre-Check:} Before making any external call, compute \texttt{body\_budget = remaining\_tokens - compressed\_header\_tokens}. If \texttt{body\_budget <= 0} or \texttt{body\_budget < cfg.min\_compression\_budget}, skip evaluation and drop immediately with \texttt{"budget"}.
+    \item \textbf{Relevance Gate:} Score the oversized passage against the original user \texttt{question} using either:
+    \begin{itemize}[leftmargin=1.5em]
+        \item \texttt{relevance\_mode="llm"}: prompts the existing \texttt{LLM} to output JSON \texttt{\{"relevance": <0.0..1.0>, "reason": ...\}} (default);
+        \item \texttt{relevance\_mode="lexical"}: zero-API-call local scorer combining normalized token recall over \texttt{chunk.section\_path + chunk.text} with \texttt{rag.match.figures} overlap (intentionally excluding document-wide \texttt{company}/\texttt{fy} tags so irrelevant sections in the same report do not receive inflated scores);
+        \item an injectable \texttt{relevance\_fn(question, hit) -> float} callback for testing or custom scoring.
+    \end{itemize}
+    If $\text{score} < \texttt{cfg.relevance\_threshold}$ (default $0.7$), the passage is dropped with \texttt{"low\_relevance"} without invoking the summarizer.
+\end{enumerate}
+
+\subsection{Fact-Preserving Summarization and Budget Re-Verification}
+When $\text{score} \ge \texttt{cfg.relevance\_threshold}$, \texttt{\_summarize\_passage} requests a condensed summary targeted at $\min(\texttt{cfg.compression\_target\_tokens}, \texttt{body\_budget})$ tokens. The system prompt explicitly mandates preserving:
+\begin{itemize}[leftmargin=1.5em]
+    \item all financial figures and numerical values verbatim (including Indian grouping \texttt{1,45,000}, negative brackets \texttt{(1,234)}, and nil dashes \texttt{---});
+    \item currency and units (\texttt{INR}/Rupee, \texttt{crore}, \texttt{lakh}, \texttt{\%});
+    \item company names, financial years, reporting periods, and \texttt{standalone}/\texttt{consolidated} basis;
+    \item conditions, qualifications, footnotes, causal relationships, and source references;
+    \item strict grounding with zero invented facts or extrapolated numbers.
+\end{itemize}
+
+The compressed passage is formatted with \texttt{[compressed]} in its header (configurable via \texttt{mark\_\allowbreak compressed\_\allowbreak in\_\allowbreak header}), counted once, and checked with \texttt{\_fits\_budget}. Only if it fits within the remaining budget is it appended as:
+\begin{center}
+\small\ttfamily
+Passage(tag, chunk, n\_tokens, truncated=False,\\
+compressed=True, summary=summary, relevance\_score=score)
+\end{center}
+Otherwise, it is recorded in \texttt{dropped} with reason \texttt{"budget\_after\_compression"}.
+
+\subsection{Safe Fallback Matrix}
+Every failure path avoids retries (preventing infinite loops), never crashes \texttt{build\_context}, and records an explicit reason in \texttt{Context.dropped}:
+\begin{table}[!htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.34\textwidth} >{\raggedright\arraybackslash}l >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Condition} & \textbf{Drop Reason} & \textbf{Behavior} \\
+\midrule
+Compression disabled, oversized ($r \ge 2$) & \texttt{"budget"} & Original GEN-05 drop; continues checking subsequent hits. \\
+Remaining body budget $< \texttt{min\_\allowbreak compression\_\allowbreak budget}$ & \texttt{"budget"} & Skips relevance and summarization calls to save API cost. \\
+Missing query/LLM, exception, invalid JSON, NaN, or out-of-range score & \texttt{"relevance\_error"} & Caught safely; logs warning; skips summarizer; continues. \\
+Relevance score $< \texttt{relevance\_\allowbreak threshold}$ & \texttt{"low\_relevance"} & Skips summarizer; continues checking subsequent hits. \\
+Summarizer exception, invalid JSON, or empty summary & \texttt{"compression\_failed"} & Caught safely; logs warning; continues checking subsequent hits. \\
+Compressed passage still $> \text{remaining budget}$ & \texttt{"budget\_after\_compression"} & Never exceeds budget; never truncates summary silently. \\
+\bottomrule
+\end{tabularx}
+\caption{Drop reasons and safe fallback behaviors in \texttt{build\_context}.}
+\end{table}
+
+% ===========================================================================
+\section{Complete Workflow}
+% ===========================================================================
+
+Figure~\ref{fig:workflow} illustrates the complete control flow of \texttt{build\_context}, highlighting how the proposed relevance-aware compression extension integrates cleanly into the original \texttt{GEN-05} budget loop.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.65cm and 0.9cm,
+    font=\small,
+    >=Stealth,
+    startstop/.style={rectangle, rounded corners, draw=NavyPrimary, fill=NavyPrimary!10, thick, minimum width=3.4cm, minimum height=0.75cm, align=center},
+    process/.style={rectangle, draw=NavyPrimary, fill=SlateBg, thick, minimum width=3.6cm, minimum height=0.75cm, align=center},
+    decision/.style={diamond, aspect=2.1, draw=TealAccent, fill=TealAccent!8, thick, inner sep=1.5pt, align=center},
+    extprocess/.style={rectangle, draw=AmberAccent, fill=AmberAccent!8, thick, minimum width=3.5cm, minimum height=0.75cm, align=center},
+    extdecision/.style={diamond, aspect=2.1, draw=AmberAccent, fill=AmberAccent!10, thick, inner sep=1.5pt, align=center},
+    drop/.style={rectangle, rounded corners=2pt, draw=red!65!black, fill=red!6, thick, minimum width=3.2cm, minimum height=0.68cm, align=center}
+]
+
+% Main GEN-05 spine
+\node[startstop] (start) {Start: \texttt{hits}, \texttt{cfg}, \texttt{question}, \texttt{llm}};
+\node[process, below=of start] (init) {Validate \texttt{order=="rank"}; resolve \texttt{count\_fn};\\count wrapper \& separator once};
+\node[decision, below=of init] (more) {Next \texttt{hit} in \texttt{hits}?};
+\node[process, below=of more] (format) {Format \texttt{[C\{len+1\}] <meta>\textbackslash n<text>};\\count passage once};
+\node[decision, below=of format] (fits) {Fits remaining\\budget?};
+
+\node[process, left=1.6cm of fits] (include) {Append \texttt{Passage};\\update \texttt{used\_tokens}};
+
+\node[decision, below=0.8cm of fits] (comp_on) {\texttt{compression\_enabled}?};
+
+% Original GEN-05 branch (left/bottom)
+\node[decision, below=0.85cm of comp_on] (first_p) {\texttt{idx == 0} and\\no passages?};
+\node[process, left=1.4cm of first_p] (trunc) {Truncate 1st passage to fit;\\set \texttt{truncated=True}};
+\node[drop, below=0.75cm of first_p] (drop_orig) {Drop \texttt{(chunk\_id, "budget")}};
+
+% Extension branch (right)
+\node[extdecision, right=1.8cm of comp_on] (min_bud) {\texttt{body\_budget >=}\\\texttt{min\_compression\_budget}?};
+\node[drop, above=0.7cm of min_bud] (drop_min) {Drop \texttt{"budget"}};
+\node[extprocess, below=0.75cm of min_bud] (rel_eval) {Evaluate relevance\\\texttt{(LLM / lexical / fn)}};
+\node[extdecision, below=0.75cm of rel_eval] (rel_ok) {Eval OK \&\\\texttt{score >= threshold}?};
+\node[drop, right=1.3cm of rel_ok] (drop_rel) {Drop \texttt{"low\_relevance"}\\or \texttt{"relevance\_error"}};
+\node[extprocess, below=0.75cm of rel_ok] (summ) {Summarize preserving\\figures, units, period, meta};
+\node[extdecision, below=0.75cm of summ] (summ_fits) {Valid summary \&\\fits remaining budget?};
+\node[extprocess, left=1.4cm of summ_fits] (inc_comp) {Append \texttt{Passage}\\(\texttt{compressed=True})};
+\node[drop, below=0.75cm of summ_fits] (drop_comp) {Drop \texttt{"compression\_failed"}\\or \texttt{"budget\_after\_compression"}};
+
+% End node
+\node[startstop, left=7.8cm of more] (finish) {Wrap \texttt{<context>\textbackslash n...\textbackslash n</context>};\\return \texttt{Context}};
+
+% Background highlight for extension
+\begin{scope}[on background layer]
+    \node[draw=AmberAccent, dashed, thick, rounded corners, fill=AmberAccent!3,
+          fit=(min_bud)(drop_min)(rel_eval)(rel_ok)(drop_rel)(summ)(summ_fits)(inc_comp)(drop_comp),
+          label={[AmberAccent,font=\bfseries\small]above:Proposed Extension: Relevance-Aware Compression}] {};
+\end{scope}
+
+% Edges
+\draw[->] (start) -- (init);
+\draw[->] (init) -- (more);
+\draw[->] (more) -- node[right]{Yes} (format);
+\draw[->] (more) -- node[above]{No} (finish);
+\draw[->] (format) -- (fits);
+\draw[->] (fits) -- node[above]{Yes} (include);
+\draw[->] (include.north) |- ([yshift=0.32cm]more.north west) -- (more.north west);
+\draw[->] (fits) -- node[right]{No} (comp_on);
+
+% Original path edges
+\draw[->] (comp_on) -- node[right]{No} (first_p);
+\draw[->] (first_p) -- node[above]{Yes} (trunc);
+\draw[->] (trunc.west) -- ++(-0.35,0) |- ([yshift=0.32cm]more.north west);
+\draw[->] (first_p) -- node[right]{No} (drop_orig);
+\draw[->] (drop_orig.west) -| ([xshift=-0.35cm]trunc.west) |- ([yshift=0.32cm]more.north west);
+
+% Extension edges
+\draw[->] (comp_on) -- node[above]{Yes} (min_bud);
+\draw[->] (min_bud) -- node[right]{No} (drop_min);
+\draw[->] (min_bud) -- node[right]{Yes} (rel_eval);
+\draw[->] (rel_eval) -- (rel_ok);
+\draw[->] (rel_ok) -- node[above]{No} (drop_rel);
+\draw[->] (rel_ok) -- node[right]{Yes} (summ);
+\draw[->] (summ) -- (summ_fits);
+\draw[->] (summ_fits) -- node[above]{Yes} (inc_comp);
+\draw[->] (summ_fits) -- node[right]{No} (drop_comp);
+% Loop-back connectors from extension terminal nodes to next hit
+\draw[->, dashed, AmberAccent] (drop_min.north) |- ([yshift=0.32cm]more.north east) -- (more.north east);
+\draw[->, dashed, AmberAccent] (drop_rel.north) |- ([yshift=0.32cm]more.north east);
+\draw[->, dashed, AmberAccent] (inc_comp.west) -| ([xshift=-0.55cm]trunc.west) |- ([yshift=0.32cm]more.north west);
+\draw[->, dashed, AmberAccent] (drop_comp.west) -| ([xshift=-0.75cm]trunc.west) |- ([yshift=0.32cm]more.north west);
+
+\end{tikzpicture}%
+}
+\caption{Complete workflow of \texttt{build\_context} showing original \texttt{GEN-05} budgeting and the dashed \texttt{Relevance-Aware Compression} extension. All drop and inclusion paths loop back to \texttt{Next hit in hits?}.}
+\label{fig:workflow}
+\end{figure}
+
+\clearpage
+% ===========================================================================
+\section{Worked Example}
+% ===========================================================================
+
+Consider the financial RAG query:
+\begin{calloutbox}{Hypothetical Query}
+\emph{``What was Acme Industries Limited's standalone profit for FY2025, and were there any exceptional items?''}
+\end{calloutbox}
+
+Assume \texttt{ContextConfig(max\_tokens=70, compression\_\allowbreak enabled=True, relevance\_\allowbreak threshold=0.7, compression\_\allowbreak target\_\allowbreak tokens=30, min\_\allowbreak compression\_\allowbreak budget=10)} using a word-counting token function for transparent arithmetic (\texttt{wrapper\_tokens = 2} for \texttt{<context>\textbackslash n</context>}, \texttt{sep\_tokens = 0}).
+
+Suppose retrieval returns four ranked hits:
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}c l r X@{}}
+\toprule
+\textbf{Rank} & \textbf{Chunk ID} & \textbf{Formatted Words} & \textbf{Content Summary} \\
+\midrule
+1 & \texttt{c1} & 16 & \texttt{Notice}: Board met on May 15, 2025 to approve results (4 body words + 12 header). \\
+2 & \texttt{c2} & 75 & \texttt{CSR}: Tree plantation and school grants narrative (unrelated to profit). \\
+3 & \texttt{c3} & 84 & \texttt{P\&L} (p.~4): Standalone revenue INR 1,45,000 crore, profit INR 16,900 crore, exceptional loss (384) crore, plus 60 words of accounting boilerplate. \\
+4 & \texttt{c4} & 16 & \texttt{Dividend} (p.~5): Recommended final dividend INR 12 per equity share. \\
+\bottomrule
+\end{tabularx}
+\caption{Retrieved hits in the worked example.}
+\end{table}
+
+\paragraph{Step-by-step execution:}
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Initial budget:} $B_{\max} = 70$, $W = 2$, remaining budget $R = 70 - 2 = 68$ words.
+    \item \textbf{Rank 1 (\texttt{c1}):} Formatted length is $16 \le 68$. Included directly as \texttt{[C1]} (\texttt{compressed=False}). Remaining budget: $R = 68 - 16 = 52$.
+    \item \textbf{Rank 2 (\texttt{c2}):} Formatted length is $75 > 52$. Under original \texttt{GEN-05}, \texttt{c2} is dropped with \texttt{("c2", "budget")}. With compression enabled, \texttt{body\_budget} $= 52 - 14 = 38 \ge 10$, so relevance is evaluated: $\text{score} = 0.18 < 0.70$. \texttt{c2} is dropped with \texttt{("c2", "low\_relevance")} and \textbf{never summarized}. Remaining budget stays $R = 52$.
+    \item \textbf{Rank 3 (\texttt{c3}):} Formatted length is $84 > 52$. Relevance evaluates to $\text{score} = 0.94 \ge 0.70$. Summarizer produces a 22-word summary preserving company, FY2025, standalone, INR 16,900 crore, INR 1,45,000 crore, and \texttt{(384) crore}. With its 14-word compressed header (\texttt{[C2] ... \textperiodcentered\ p. 4 \textperiodcentered\ [compressed]}), total passage size is $14 + 22 = 36 \le 52$. Included as \texttt{[C2]} (\texttt{compressed=True}). Remaining budget: $R = 52 - 36 = 16$.
+    \item \textbf{Rank 4 (\texttt{c4}):} Formatted length is $16 \le 16$. Included directly as \texttt{[C3]} (\texttt{compressed=False}). Remaining budget: $R = 16 - 16 = 0$.
+\end{enumerate}
+
+\paragraph{Final token calculation:}
+\[
+T_{\text{total}} = W + P_{\text{C1}} + P_{\text{C2}} + P_{\text{C3}} = 2 + 16 + 36 + 16 = 70 \le 70 = B_{\max}
+\]
+Original \texttt{GEN-05} would have included only \texttt{c1} and \texttt{c4} ($34$ words) while losing the profit answer in \texttt{c3}. Relevance-aware compression retains \texttt{c3}'s key figures within the exact 70-token ceiling while preserving continuous tags \texttt{C1, C2, C3}.
+
+% ===========================================================================
+\section{Implementation Details}
+% ===========================================================================
+
+\subsection{Modified and Added Symbols}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{\texttt{Passage} (\texttt{src/rag/schema.py}):} Added defaulted fields \texttt{compressed: bool = False}, \texttt{summary: str = ""}, \texttt{relevance\_\allowbreak score: float | None = None}, and property \texttt{content} returning \texttt{self.summary} when compressed else \texttt{self.chunk.text}. Existing \texttt{Passage(tag, chunk, n\_tokens)} calls and equality checks remain unchanged.
+    \item \textbf{\texttt{ContextConfig} (\texttt{src/rag/config.py}):} Added \texttt{compression\_\allowbreak enabled: bool = False}, \texttt{relevance\_\allowbreak mode: Literal["llm", "lexical"] = "llm"}, \texttt{relevance\_\allowbreak threshold: float = 0.7}, \texttt{compression\_\allowbreak target\_\allowbreak tokens: int = 200}, \texttt{min\_\allowbreak compression\_\allowbreak budget: int = 10}, and \texttt{mark\_\allowbreak compressed\_\allowbreak in\_\allowbreak header: bool = True}, validated in \texttt{check\_values}.
+    \item \textbf{\texttt{build\_context} (\texttt{src/rag/gen/context.py}):} Preserves positional arguments \texttt{(hits, cfg)} and adds optional keyword-only arguments \texttt{question}, \texttt{llm}, \texttt{llm\_cfg}, \texttt{token\_client}, \texttt{token\_counter}, \texttt{company\_names}, \texttt{relevance\_fn}, and \texttt{summarizer\_fn}.
+\end{itemize}
+
+\subsection{Core Implementation Snippets}
+The snippet below shows how \texttt{build\_context} manages single-pass token counting, budget verification, and controlled fallback between original \texttt{GEN-05} behavior and the compression extension:
+
+\begin{lstlisting}[caption={Core loop in \texttt{src/rag/gen/context.py} (\texttt{build\_context}).}]
+    for idx, hit in enumerate(hits):
+        tag = f"C{len(passages) + 1}"
+        formatted = _format_passage(tag, hit.chunk, hit.chunk.text, company_names)
+        passage_tokens = count_fn(formatted)
+
+        if _fits_budget(
+            used_tokens, passage_tokens, bool(passages), sep_tokens,
+            cfg.max_tokens, used_chars=used_chars, candidate_chars=len(formatted),
+        ):
+            passages.append(Passage(tag=tag, chunk=hit.chunk, n_tokens=passage_tokens))
+            parts.append(formatted)
+            used_tokens += (sep_tokens if len(passages) > 1 else 0) + passage_tokens
+            if used_chars is not None:
+                used_chars += (2 if len(passages) > 1 else 0) + len(formatted)
+            continue
+
+        if cfg.compression_enabled:
+            passage, comp_formatted, comp_tokens, reason = _try_compress_hit(...)
+            if passage is not None and comp_formatted is not None:
+                passages.append(passage)
+                parts.append(comp_formatted)
+                used_tokens += (sep_tokens if len(passages) > 1 else 0) + comp_tokens
+                if used_chars is not None:
+                    used_chars += (2 if len(passages) > 1 else 0) + len(comp_formatted)
+            else:
+                dropped.append((hit.chunk.chunk_id, reason or "budget"))
+            continue
+
+        if idx == 0 and not passages:
+            # Original GEN-05 rule: shorten oversized first passage only.
+            ...
+\end{lstlisting}
+
+\subsection{Key Design Decisions}
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Immutability of \texttt{Chunk.text}:} Evaluation matching (\texttt{rag.match}) and \texttt{Chunk} provenance depend on \texttt{Chunk.text} remaining an exact slice of cleaned PDF text. Both truncation and summarization store/render modified text without altering \texttt{hit.chunk.text}.
+    \item \textbf{Excluding document-level metadata in lexical relevance:} Testing revealed that matching query tokens against \texttt{chunk.company} and \texttt{chunk.fy} inflated scores of unrelated chunks (e.g., CSR or Events pages) in single-company annual reports. \texttt{\_lexical\_relevance} therefore matches strictly against \texttt{chunk.section\_path} and \texttt{chunk.text}.
+    \item \textbf{Graceful \texttt{GEN-04} import fallback:} Wrapping \texttt{from rag.gen.tokens import ...} in \texttt{try/except ImportError} ensures \texttt{GEN-05} works both before and after \texttt{GEN-04} is merged, without duplicating \texttt{tokens.py} or causing merge conflicts.
+\end{enumerate}
+
+% ===========================================================================
+\section{Testing}
+% ===========================================================================
+
+\subsection{Test Coverage Summary}
+All unit tests for \texttt{GEN-05} and relevance-aware compression reside in \texttt{tests/gen/test\_context.py} (27 test cases total). External LLM calls are fully mocked using \texttt{RecordingLLM}, \texttt{FakeLLM}, or deterministic callback stubs.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.42\textwidth} >{\raggedright\arraybackslash}p{0.13\textwidth} >{\raggedright\arraybackslash}p{0.39\textwidth}@{}}
+\toprule
+\textbf{Test Function} & \textbf{Category} & \textbf{Verified Behavior} \\
+\midrule
+\endhead
+{\scriptsize\ttfamily test\_empty\_hits\_returns\_empty\_context} & GEN-05 & Empty input yields empty passages/dropped and valid \texttt{<context>\textbackslash n</context>}. \\
+{\scriptsize\ttfamily test\_source\_formatting\_includes\_metadata\_...} & GEN-05 & Verifies full source header and omission of empty fields / \texttt{"none"} basis. \\
+{\scriptsize\ttfamily test\_rep10\_company\_name\_support\_...} & GEN-05 / REP-10 & Verifies \texttt{chunk.company} default and \texttt{company\_names} override. \\
+{\scriptsize\ttfamily test\_rank\_order\_budget\_drop\_and\_...} & GEN-05 & Confirms rank ordering, \texttt{("c2", "budget")}, later smaller hit inclusion, and continuous \texttt{C1, C2} tags. \\
+{\scriptsize\ttfamily test\_context\_never\_exceeds\_budget\_...} & GEN-05 & Verifies \texttt{estimate\_llm\_tokens} remainder-3 edge cases never exceed \texttt{max\_tokens}. \\
+{\scriptsize\ttfamily test\_first\_passage\_oversized\_is\_...} & GEN-05 & Verifies first-passage truncation, \texttt{truncated=True}, budget adherence, and untouched \texttt{chunk.text}. \\
+{\scriptsize\ttfamily test\_counts\_each\_passage\_once\_...} & GEN-05 & Spy counter confirms each passage is counted once (no full-prompt re-counting). \\
+{\scriptsize\ttfamily test\_token\_counts\_match\_estimate\_...} & GEN-05 & Verifies exact parity with \texttt{estimate\_llm\_tokens}. \\
+{\scriptsize\ttfamily test\_gold\_at\_order\_raises\_not\_...} & GEN-05 / GEN-12 & Verifies \texttt{gold\_at:1} raises \texttt{NotImplementedError} pending GEN-12. \\
+{\scriptsize\ttfamily test\_passage\_backward\_compatibility\_...} & Compatibility & Verifies default \texttt{Passage} equality and \texttt{Passage.content}. \\
+\midrule
+{\scriptsize\ttfamily test\_compression\_disabled\_by\_default\_...} & Compression & Zero LLM calls and identical GEN-05 behavior when disabled. \\
+{\scriptsize\ttfamily test\_relevant\_oversized\_passage\_is\_...} & Compression & High-relevance hit summarized, critical figures/units/periods preserved, included with \texttt{compressed=True}. \\
+{\scriptsize\ttfamily test\_low\_relevance\_oversized\_passage\_...} & Compression & Low-relevance hit dropped as \texttt{"low\_relevance"} with 0 summarizer calls. \\
+{\scriptsize\ttfamily test\_compressed\_passage\_dropped\_when\_...} & Compression & Oversized summary dropped with \texttt{"budget\_after\_compression"}. \\
+{\scriptsize\ttfamily test\_summarization\_failure\_falls\_back\_...} & Compression & Invalid JSON, \texttt{FakeLLM} non-summary reply, and exceptions yield \texttt{"compression\_failed"} without retries or crashes. \\
+{\scriptsize\ttfamily test\_relevance\_evaluation\_failures\_...} & Compression & 6 parametrized malformed/out-of-range replies yield \texttt{"relevance\_error"} and skip summarization. \\
+{\scriptsize\ttfamily test\_relevance\_exception\_and\_nan\_...} & Compression & \texttt{NaN} score and empty query safely record \texttt{"relevance\_error"}. \\
+{\scriptsize\ttfamily test\_fitting\_passages\_are\_never\_...} & Compression & Passages already fitting trigger 0 LLM calls. \\
+{\scriptsize\ttfamily test\_lexical\_relevance\_mode\_filters\_...} & Compression & Lexical mode drops irrelevant hit locally (0 LLM calls) and compresses relevant hit. \\
+{\scriptsize\ttfamily test\_skips\_compression\_when\_remaining\_...} & Compression & Remaining budget $< \texttt{min\_compression\_budget}$ skips LLM and records \texttt{"budget"}. \\
+{\scriptsize\ttfamily test\_context\_config\_validation} & Config & Validates defaults and rejects out-of-bounds thresholds/budgets. \\
+{\scriptsize\ttfamily test\_optional\_gen04\_count\_llm\_tokens\_...} & GEN-04 & Verifies live \texttt{count\_llm\_tokens} integration via monkeypatch. \\
+\bottomrule
+\caption{Complete test inventory in \texttt{tests/gen/test\_context.py} (27 test executions including 6 parametrized cases).}
+\end{longtable}
+
+\subsection{Observed Verification Results}
+All checks were executed after the final edit inside \texttt{Finforge-vanilla}:
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{uv run ruff format --check}: passed (\texttt{41 files already formatted}).
+    \item \texttt{uv run ruff check}: passed (\texttt{All checks passed!}).
+    \item \texttt{uv run pytest -v}: \textbf{110 passed in 0.34s} (83 pre-existing repository tests + 27 new \texttt{tests/gen/test\_context.py} test executions).
+    \item \texttt{uv run python -m rag.run --config tests/ci.yaml --name smoke --overwrite}: exited 0, processed 4 fixture dev questions, and wrote \texttt{.cache/runs/smoke/}.
+    \item \texttt{grep -rn "STUB(GEN-05)" src/}: confirmed zero remaining \texttt{GEN-05} stubs.
+\end{itemize}
+
+% ===========================================================================
+\section{Integration and Compatibility}
+% ===========================================================================
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{GEN-04 (\texttt{src/rag/gen/tokens.py}):} Seamlessly uses \texttt{estimate\_\allowbreak llm\_\allowbreak tokens} and \texttt{count\_\allowbreak llm\_\allowbreak tokens} when present; falls back identically to $\max(1, \lfloor \text{len}/4 \rfloor)$ when \texttt{GEN-04} is not yet merged.
+    \item \textbf{GEN-07 (\texttt{src/rag/gen/generate.py}):} Consumes \texttt{context.text} unchanged.
+    \item \textbf{GEN-09 (\texttt{src/rag/gen/citations.py}):} Existing \texttt{GEN-09} stub passes unchanged. When implementing \texttt{GEN-09}, reading \texttt{passage.content} instead of \texttt{passage.chunk.text} enables citation quote validation against compressed summaries as well as raw chunks.
+    \item \textbf{GEN-12 (Experiment E8):} \texttt{build\_context} processes all hits provided by the caller (no internal \texttt{hits[:5]} slicing, supporting 10-passage E8 runs) and preserves \texttt{order="rank"} while guarding \texttt{gold\_at:<n>} with \texttt{NotImplementedError}.
+    \item \textbf{REP-10 (Metadata):} Uses \texttt{chunk.company} by default, automatically picks up \texttt{chunk.\allowbreak company\_\allowbreak name} if \texttt{REP-10} attaches it, or accepts \texttt{company\_names: dict[str, str]}.
+    \item \textbf{Pipeline Runner (\texttt{src/rag/run.py}) \& Failure Trace (\texttt{src/rag/failure\_trace.py}):} \texttt{run.py} forwards \texttt{question=question.question} and \texttt{llm=llm} to \texttt{build\_context}. Both \texttt{run.py} and \texttt{EVAL-08} inspect \texttt{chunk\_id} in \texttt{context.dropped}, remaining fully compatible with all new drop-reason strings.
+\end{itemize}
+
+% ===========================================================================
+\section{Limitations and Trade-offs}
+% ===========================================================================
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Summarization accuracy and numerical fidelity:} Even with strict prompting, an LLM summarizer could occasionally omit secondary qualifiers or misstate a relational nuance. Post-summarization numeric verification or citation checks against \texttt{chunk.text} remain valuable future safeguards.
+    \item \textbf{Latency and API cost:} In \texttt{relevance\_mode="llm"}, each oversized passage triggers up to two extra LLM calls (relevance + summarization). Switching to \texttt{relevance\_mode="lexical"} halves the LLM call count for irrelevant oversized chunks, and \texttt{min\_compression\_budget} prevents wasted calls when remaining space is negligible.
+    \item \textbf{Quote-matching interaction with GEN-09:} Summarized passages rephrase prose, so exact substring matching (\texttt{rag.match.fully\_contains}) must target \texttt{passage.content} rather than \texttt{passage.chunk.text} when compression is enabled.
+    \item \textbf{Relevance evaluation errors:} Lexical relevance can produce false negatives when questions use synonyms not present verbatim in the passage, whereas LLM relevance can incur transient JSON errors (handled safely via \texttt{"relevance\_error"} fallback).
+    \item \textbf{Offline token-estimate error:} As calibrated in \texttt{GEN-04}, \texttt{estimate\_llm\_tokens} underestimates dense Indian financial tables by roughly 15--25\% compared to Anthropic's live tokenizer. Production budget enforcement should supply \texttt{llm\_cfg} with \texttt{fake=False} once \texttt{GEN-04} is merged and \texttt{ANTHROPIC\_API\_KEY} is configured.
+\end{enumerate}
+
+% ===========================================================================
+\section{Conclusion}
+% ===========================================================================
+
+This work completes \texttt{GEN-05} according to every specification in \texttt{issues/GEN-05.md}---delivering rank-ordered passage assembly, complete source metadata headers, gapless \texttt{[C<n>]} tagging, single-pass token counting, strict budget enforcement with rounding-overflow protection, first-passage truncation, and dropped-chunk provenance---while removing \texttt{STUB(GEN-05)}.
+
+On top of this baseline, the opt-in \textbf{Relevance-Aware Context Compression} extension prevents valuable oversized financial evidence from being discarded blindly. By gating summarization on remaining budget and query relevance, prompting for strict preservation of financial figures, units, periods, and qualifiers, re-checking compressed token counts against the budget, and failing safely on any API or parsing error, the extension improves evidence retention without compromising backward compatibility or token-budget guarantees.
+
+\end{document}
