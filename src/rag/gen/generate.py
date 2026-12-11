@@ -141,6 +141,7 @@ def generate_answer(question: str, context: Context, llm: LLM, cfg: PromptConfig
 
     # 3. Make the first LLM call and parse its response.
     reply, usage = llm.complete(messages)
+    usage.prompt_version = template
     answer, error = parse_answer(reply)
 
     # 4. If parsing failed, ask the LLM to correct its response.
@@ -174,8 +175,7 @@ def generate_answer(question: str, context: Context, llm: LLM, cfg: PromptConfig
 
         answer = retry_answer
 
-    # 8. Record the selected prompt template and usage.
-    usage.prompt_version = template
+    # 8. Attach the accumulated usage information to the answer.
     answer.usage = usage
 
     return answer

@@ -103,6 +103,8 @@ def test_generate_answer_returns_error_after_failed_retry():
     assert answer.raw == "still not json"
     assert answer.error != ""
     assert llm.calls == 2
+    assert answer.usage is not None
+    assert answer.usage.prompt_version == "grounded_v1"
 
 
 def test_generate_answer_uses_closed_book_template_for_empty_context():
