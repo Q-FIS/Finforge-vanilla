@@ -1,0 +1,573 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{setspace}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{microtype}
+
+\onehalfspacing
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    pdftitle={GEN-06: Safe JSON Answer Parsing},
+    pdfauthor={FinForge RAG Project}
+}
+
+\definecolor{codegray}{RGB}{245,245,245}
+\definecolor{commentgreen}{RGB}{35,120,65}
+\definecolor{keywordblue}{RGB}{35,70,160}
+\definecolor{stringred}{RGB}{160,55,55}
+
+\lstdefinestyle{pythonstyle}{
+    language=Python,
+    backgroundcolor=\color{codegray},
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{keywordblue}\bfseries,
+    commentstyle=\color{commentgreen},
+    stringstyle=\color{stringred},
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    numbersep=8pt,
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4,
+    frame=single,
+    rulecolor=\color{black!20}
+}
+\lstset{style=pythonstyle}
+
+\title{\textbf{GEN-06: Safe JSON Answer Parsing}\\
+\large Technical Documentation and Implementation Walkthrough}
+\author{FinForge -- Vanilla RAG Project}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document explains the work completed for the GEN-06 answer-parsing task in the FinForge vanilla Retrieval-Augmented Generation (RAG) project. It describes the role of answer parsing in the RAG pipeline, the problem being solved, the implementation in \texttt{src/rag/gen/generate.py}, the validation rules, the connection to answer generation, the automated tests, and the verification performed during development. The aim is to explain both what changed and why each part exists.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+
+\subsection{Project context}
+FinForge's vanilla RAG project builds a system that answers questions using information retrieved from source documents. A simplified RAG workflow is:
+
+\begin{enumerate}[leftmargin=*]
+    \item A user asks a question.
+    \item The system retrieves relevant passages from its data.
+    \item The system builds a prompt containing the question and retrieved context.
+    \item A language model receives the prompt and generates a response.
+    \item The application interprets the model response and returns a structured answer.
+\end{enumerate}
+
+A language model produces text, but the rest of the application needs predictable data: an answer status, answer text, and citations. The model's response must therefore be parsed and checked before the application can safely use it.
+
+\subsection{What GEN-06 addresses}
+GEN-06 concerns parsing the model's response as JSON and validating the structure expected by the application. The parser must not assume that every model response is valid. A response may be empty, contain explanatory text around the JSON, include Markdown code fences, contain malformed JSON, or omit required fields.
+
+The implementation handles these cases in a controlled way. If the response is valid, it is converted into the project's structured \texttt{Answer} object. If it is invalid, the parser returns an explanatory error rather than allowing malformed data to flow further through the application.
+
+\subsection{Scope and boundaries}
+This work focuses on parsing and structural validation. It does not implement token counting, retrieval, or a complete citation-verification system.
+
+\begin{itemize}[leftmargin=*]
+    \item Token counting and token estimation belong to the separate GEN-04 task.
+    \item This parser checks that citation fields have the expected structure and types.
+    \item Checking whether a citation quote actually appears in a retrieved passage is a separate verification responsibility.
+    \item The implementation described here does not add a retry loop for invalid model output.
+\end{itemize}
+
+\section{Where the parser fits in the codebase}
+
+The relevant implementation and test files are:
+
+\begin{description}[style=nextline,leftmargin=2.7cm]
+    \item[\texttt{src/rag/gen/generate.py}]
+    Contains \texttt{parse\_answer} and \texttt{generate\_answer}. The first function interprets and validates the model's reply. The second builds the prompt, calls the language model, and uses the parser.
+    \item[\texttt{tests/gen/test\_parse\_answer.py}]
+    Contains automated tests for successful parsing and invalid or incomplete responses.
+    \item[\texttt{rag.schema}]
+    Defines structured data classes used by the application, including \texttt{Answer} and \texttt{Citation}.
+    \item[\texttt{rag.config}]
+    Provides configuration types, including \texttt{PromptConfig}.
+    \item[\texttt{rag.gen.llm}]
+    Provides the language-model interface used by \texttt{generate\_answer}.
+\end{description}
+
+The parser is part of the generation layer. It does not retrieve passages itself. It receives the model's reply after the model has already been called.
+
+\section{The problem: model output is not automatically reliable}
+
+A language model may be asked to return JSON, but that instruction does not guarantee that every response will be valid JSON.
+
+A valid response might look like:
+
+\begin{lstlisting}
+{
+  "status": "answered",
+  "answer": "The company reported higher revenue.",
+  "citations": [
+    {"tag": "C1", "quote": "Revenue increased during the year."}
+  ]
+}
+\end{lstlisting}
+
+However, a model might add explanatory text:
+
+\begin{lstlisting}
+Here is the requested result:
+{
+  "status": "answered",
+  "answer": "The company reported higher revenue.",
+  "citations": []
+}
+\end{lstlisting}
+
+Or it might wrap the object in Markdown code fences:
+
+\begin{lstlisting}
+```json
+{
+  "status": "answered",
+  "answer": "The company reported higher revenue.",
+  "citations": []
+}
+```
+\end{lstlisting}
+
+Other possible failures include:
+\begin{itemize}[leftmargin=*]
+    \item An empty response.
+    \item Text that contains no JSON object.
+    \item Invalid JSON syntax, such as single quotes used instead of JSON double quotes.
+    \item A JSON array or string when the application expects an object.
+    \item Missing required fields.
+    \item A status value outside the supported values.
+    \item An answer with the wrong data type.
+    \item Citations that are not represented as a list of correctly structured objects.
+\end{itemize}
+
+The parser handles these cases at the boundary between unstructured model output and structured application data.
+
+\section{Expected answer structure}
+
+The implementation expects the JSON object to contain three top-level fields:
+
+\begin{longtable}{p{0.19\textwidth}p{0.25\textwidth}p{0.47\textwidth}}
+\toprule
+\textbf{Field} & \textbf{Expected type or values} & \textbf{Purpose}\\
+\midrule
+\endhead
+\texttt{status} & String: \texttt{answered} or \texttt{insufficient\allowbreak\_evidence} & Indicates whether the system could answer from the available evidence.\\
+\texttt{answer} & String & Contains the answer text returned to the user.\\
+\texttt{citations} & List of objects & Contains the citations associated with the answer.\\
+\bottomrule
+\end{longtable}
+
+Each citation object must contain:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{tag}: a string matching the pattern \texttt{C} followed by one or more digits, such as \texttt{C1} or \texttt{C12}.
+    \item \texttt{quote}: a string containing the quoted evidence.
+\end{itemize}
+
+Example:
+
+\begin{lstlisting}
+{
+    "status": "answered",
+    "answer": "The report describes an increase in operating costs.",
+    "citations": [
+        {
+            "tag": "C1",
+            "quote": "Operating costs increased during the year."
+        }
+    ]
+}
+\end{lstlisting}
+
+After validation, the data is converted into Python objects rather than being passed around as an unchecked dictionary.
+
+\section{Implementation walkthrough: \texttt{parse\_answer}}
+
+The function has this interface:
+
+\begin{lstlisting}
+def parse_answer(reply: str) -> tuple[Answer | None, str]:
+\end{lstlisting}
+
+It accepts the raw model reply as a string and returns a pair:
+\begin{itemize}[leftmargin=*]
+    \item The first value is an \texttt{Answer} object when parsing succeeds, or \texttt{None} when it fails.
+    \item The second value is an error message. It is an empty string on success and explains the failure otherwise.
+\end{itemize}
+
+\subsection{Step 1: reject an empty response}
+\begin{lstlisting}
+if not reply.strip():
+    return None, "the reply was empty"
+\end{lstlisting}
+
+\texttt{strip()} removes whitespace from the beginning and end of a string. If nothing remains, the model did not provide usable content. The function returns immediately because an empty string cannot contain the required JSON object.
+
+\subsection{Step 2: remove Markdown code-fence lines}
+\begin{lstlisting}
+lines = reply.splitlines()
+cleaned_lines = []
+for line in lines:
+    if not line.strip().startswith("```"):
+        cleaned_lines.append(line)
+cleaned_reply = "\n".join(cleaned_lines)
+\end{lstlisting}
+
+The model may wrap JSON in Markdown fences such as \texttt{```json} and \texttt{```}. These lines are formatting markers, not JSON syntax.
+
+The code splits the response into lines, skips lines that begin with three backticks after trimming whitespace, keeps the remaining lines, and joins them back together. This is a targeted cleanup step, not a general Markdown parser.
+
+\subsection{Step 3: locate a JSON object}
+\begin{lstlisting}
+start = cleaned_reply.find("{")
+end = cleaned_reply.rfind("}")
+if start == -1 or end == -1:
+    return None, "no JSON object found in the reply"
+json_text = cleaned_reply[start : end + 1]
+\end{lstlisting}
+
+The code finds the first opening brace and the last closing brace, then extracts the text between them, including both braces. This can handle simple explanatory text before or after one JSON object.
+
+For example, from:
+
+\begin{lstlisting}
+Result:
+{"status": "answered", "answer": "Example", "citations": []}
+Done.
+\end{lstlisting}
+
+the extracted candidate is:
+
+\begin{lstlisting}
+{"status": "answered", "answer": "Example", "citations": []}
+\end{lstlisting}
+
+If either brace is missing, the parser returns an error. This extraction strategy is intentionally simple. It can be ambiguous if unrelated braces occur in surrounding prose or if multiple JSON objects are present.
+
+\subsection{Step 4: parse the JSON syntax}
+\begin{lstlisting}
+try:
+    data = json.loads(json_text)
+except ValueError as error:
+    return None, str(error)
+\end{lstlisting}
+
+\texttt{json.loads} converts a JSON-formatted string into Python data. A JSON object becomes a Python dictionary; a JSON array becomes a list; JSON strings and numbers become their Python equivalents.
+
+If the text is not valid JSON, decoding raises an exception. The parser catches the error and returns its message, preventing malformed model output from crashing this parsing path. For example, JSON requires double quotes around strings; Python-style single-quoted strings are not valid JSON.
+
+\subsection{Step 5: require a JSON object}
+\begin{lstlisting}
+if not isinstance(data, dict):
+    return None, (
+        f"the JSON must be an object, got {type(data).__name__}"
+    )
+\end{lstlisting}
+
+Valid JSON can represent an object, array, string, number, Boolean, or null value. The application expects named fields such as \texttt{status}, so the top-level value must be a Python dictionary. This check rejects valid JSON values that have the wrong overall shape.
+
+\subsection{Step 6: check required top-level fields}
+\begin{lstlisting}
+for field in ("status", "answer", "citations"):
+    if field not in data:
+        return None, f"missing required field '{field}'"
+\end{lstlisting}
+
+The parser checks that all three required keys are present. Key presence is not the same as type validation: a field can exist and still contain an invalid value. The following checks validate the values.
+
+\subsection{Step 7: validate the status}
+\begin{lstlisting}
+status = data["status"]
+if status not in ("answered", "insufficient_evidence"):
+    return None, (
+        f"status must be 'answered' or 'insufficient_evidence', "
+        f"got {status!r}"
+    )
+\end{lstlisting}
+
+Only two status values are accepted:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{answered}: the system has produced an answer.
+    \item \texttt{insufficient\_evidence}: the available evidence is not sufficient to answer.
+\end{itemize}
+
+Restricting the values prevents unexpected status labels from entering the rest of the application.
+
+\subsection{Step 8: validate the answer text}
+\begin{lstlisting}
+answer = data["answer"]
+if not isinstance(answer, str):
+    return None, (
+        f"answer must be a string, got {type(answer).__name__}"
+    )
+\end{lstlisting}
+
+The answer field must be a string because it represents natural-language text. A number, list, dictionary, Boolean, or null value is not accepted.
+
+\subsection{Step 9: validate the citations list}
+\begin{lstlisting}
+citations_data = data["citations"]
+if not isinstance(citations_data, list):
+    return None, (
+        f"citations must be a list, got {type(citations_data).__name__}"
+    )
+\end{lstlisting}
+
+The citations field must be a list. A single citation object or a string is not accepted in place of a list. An empty list is structurally valid; whether it is appropriate for a particular answer is a separate application-level question.
+
+\subsection{Step 10: validate each citation object}
+\begin{lstlisting}
+for citation_data in citations_data:
+    if not isinstance(citation_data, dict):
+        return None, (
+            f"each citation must be an object, "
+            f"got {type(citation_data).__name__}"
+        )
+    if "tag" not in citation_data:
+        return None, "citation is missing required field 'tag'"
+    tag = citation_data["tag"]
+    if not isinstance(tag, str) or re.fullmatch(r"C\d+", tag) is None:
+        return None, f"citation tag must match 'C<number>', got {tag!r}"
+    if "quote" not in citation_data:
+        return None, "citation is missing required field 'quote'"
+    quote = citation_data["quote"]
+    if not isinstance(quote, str):
+        return None, (
+            f"citation quote must be a string, "
+            f"got {type(quote).__name__}"
+        )
+\end{lstlisting}
+
+Every item in the citations list must be a dictionary. Each dictionary must contain both \texttt{tag} and \texttt{quote}.
+
+The tag check has two parts: \texttt{isinstance(tag, str)} ensures that the tag is a string, and \texttt{re.fullmatch(r"C\textbackslash d+", tag)} checks the entire string against the required pattern. In that pattern, \texttt{C} is the required capital letter and \texttt{\textbackslash d+} means one or more digits. Thus, \texttt{C1} and \texttt{C25} match, while \texttt{C}, \texttt{c1}, \texttt{C1extra}, and \texttt{1} do not.
+
+The quote must be a string. The parser does not prove that the quote appears in a retrieved source passage; it validates the citation's data structure.
+
+\subsection{Step 11: construct project schema objects}
+\begin{lstlisting}
+citations = [
+    Citation(tag=item["tag"], quote=item["quote"])
+    for item in citations_data
+]
+result = Answer(
+    status=status,
+    text=answer,
+    citations=citations,
+    raw=reply,
+)
+return result, ""
+\end{lstlisting}
+
+After validation, each citation dictionary is converted into a \texttt{Citation} object. The parser then creates an \texttt{Answer} object.
+
+The \texttt{raw} field receives the original model reply, not the cleaned or extracted JSON text. This is useful for debugging because it preserves exactly what the model returned, including surrounding text or Markdown fences.
+
+Finally, the function returns the structured answer and an empty error string. The empty string indicates that parsing and structural validation succeeded.
+
+\section{How \texttt{generate\_answer} uses the parser}
+
+The generation function connects parsing to the actual model call. Its flow is:
+
+\begin{enumerate}[leftmargin=*]
+    \item It receives the user's question, retrieved context, language-model interface, and prompt configuration.
+    \item It builds a system message asking the model to answer only from the passages and reply in JSON.
+    \item It builds a user message containing the context text and the question.
+    \item It calls \texttt{llm.complete(messages)}. The returned \texttt{reply} is the model's raw text; \texttt{usage} contains model-usage information.
+    \item It records the configured prompt template identifier in \texttt{usage.prompt\_version}.
+    \item It passes the raw reply to \texttt{parse\_answer}.
+    \item If parsing fails, it creates an \texttt{Answer} with status \texttt{error}, empty answer text, no citations, the original raw reply, usage information, and the parser's error message.
+    \item If parsing succeeds, it attaches usage information to the parsed answer and returns it.
+\end{enumerate}
+
+The essential integration logic is:
+
+\begin{lstlisting}
+reply, usage = llm.complete(messages)
+usage.prompt_version = cfg.template
+
+answer, error = parse_answer(reply)
+
+if answer is None:
+    return Answer(
+        status="error",
+        text="",
+        citations=[],
+        raw=reply,
+        usage=usage,
+        error=error,
+    )
+
+answer.usage = usage
+return answer
+\end{lstlisting}
+
+This connection matters because the parser is not merely a standalone helper. It is used by the generation function to turn the model's reply into the application's expected answer structure.
+
+\section{Failure handling and design decisions}
+
+\subsection{Why return an error instead of crashing?}
+The model is an external source of generated text. Its output should be treated as data that needs validation. A malformed response is an expected failure mode, not necessarily a programming error.
+
+Returning \texttt{None} and an error message allows the caller to handle the problem deliberately. In the generation path, the failure is represented as an \texttt{Answer} with status \texttt{error}.
+
+\subsection{Why preserve the raw reply?}
+The original response is retained in the \texttt{raw} field. This helps diagnose whether the model returned an empty response, added explanatory text, used Markdown fences, or produced syntax that caused JSON decoding to fail.
+
+\subsection{What the parser does not guarantee}
+Successful parsing means the response has the required structure and basic field types. It does not automatically mean:
+\begin{itemize}[leftmargin=*]
+    \item The answer is factually correct.
+    \item The answer is supported by the retrieved passages.
+    \item Every citation tag refers to a real context passage.
+    \item The quote is an exact substring of its source passage.
+    \item The model followed every instruction in the prompt.
+\end{itemize}
+
+Those concerns require other checks in the wider RAG pipeline. Keeping parsing separate from factual and citation verification makes each responsibility easier to reason about and test.
+
+\section{Automated tests}
+
+\subsection{Test file and purpose}
+The test file is \texttt{tests/gen/test\_parse\_answer.py}. It tests \texttt{parse\_answer} directly by supplying example strings and checking whether the parser returns an answer or an error as expected.
+
+The test suite contains 17 tests:
+
+\begin{longtable}{p{0.07\textwidth}p{0.37\textwidth}p{0.48\textwidth}}
+\toprule
+\textbf{No.} & \textbf{Test case} & \textbf{What it checks}\\
+\midrule
+\endhead
+1 & Valid reply & A correctly structured JSON response is converted into an answer.\\
+2 & Extra text around JSON & A JSON object can be extracted from simple surrounding prose.\\
+3 & Markdown code fences & Fence lines do not prevent parsing.\\
+4 & Extra text and code fences & Cleanup and extraction work together.\\
+5 & Single quotes & Python-style quoting is rejected because it is not valid JSON.\\
+6 & Missing status & The required status field is enforced.\\
+7 & Missing answer & The required answer field is enforced.\\
+8 & Missing citations & The required citations field is enforced.\\
+9 & Unknown status & A status outside the accepted values is rejected.\\
+10 & Non-string answer & The answer field must be a string.\\
+11 & Non-list citations & The citations field must be a list.\\
+12 & Invalid citation tag & A tag must match the \texttt{C<number>} pattern.\\
+13 & Non-string quote & A citation quote must be a string.\\
+14 & Truncated JSON & Incomplete JSON is rejected.\\
+15 & Empty reply & An empty or whitespace-only response is rejected.\\
+16 & Missing citation tag & Every citation object must contain a tag.\\
+17 & Missing citation quote & Every citation object must contain a quote.\\
+\bottomrule
+\end{longtable}
+
+\subsection{Why test both success and failure?}
+A parser has two important responsibilities: accept valid input and produce the correct structured object, and reject invalid input with a controlled failure. Testing only valid responses would not demonstrate safe handling of malformed output. Testing only invalid responses would not demonstrate that the normal path works. The suite covers both.
+
+\subsection{Focused test command}
+\begin{lstlisting}[language=bash]
+uv run pytest tests/gen/test_parse_answer.py -v
+\end{lstlisting}
+
+\textbf{Successful result: 17 tests passed.} This confirms that all 17 focused parser test cases completed without failure.
+
+\section{Development and verification workflow}
+
+\subsection{Full test suite}
+The full test suite was run with:
+
+\begin{lstlisting}[language=bash]
+uv run pytest
+\end{lstlisting}
+
+\textbf{Successful result:} the full test suite completed successfully. No failing tests were reported in the recorded run.
+
+\subsection{Pre-commit checks}
+The repository's pre-commit hooks were run with:
+
+\begin{lstlisting}[language=bash]
+uv run pre-commit run --all-files
+\end{lstlisting}
+
+\textbf{Successful result:} all pre-commit checks completed successfully. No hook failures were reported in the recorded run.
+
+\subsection{Pipeline smoke test}
+The RAG pipeline smoke test was run with:
+
+\begin{lstlisting}[language=bash]
+uv run python -m rag.run --config tests/ci.yaml --name smoke --overwrite
+\end{lstlisting}
+
+\textbf{Successful result:} the smoke test completed, processed four questions, and saved the run under:
+
+\begin{lstlisting}
+.cache/runs/smoke
+\end{lstlisting}
+
+The cache output is a local run artifact and should not be added to the commit.
+
+\section{Implementation files}
+
+The GEN-06 implementation involves the following files:
+\begin{itemize}[leftmargin=*]
+    \item \texttt{src/rag/gen/generate.py}: contains the answer parser and its integration into the generation path.
+    \item \texttt{tests/gen/test\_parse\_answer.py}: contains the 17 automated parser tests described in this document.
+\end{itemize}
+
+The smoke-test output under \texttt{.cache/runs/smoke} is a local run artifact rather than part of the implementation.
+
+\section{Summary}
+
+GEN-06 adds a validation boundary between raw language-model output and the structured answer representation used by the RAG application.
+
+The parser:
+\begin{enumerate}[leftmargin=*]
+    \item Rejects empty replies.
+    \item Removes common Markdown code-fence lines.
+    \item Extracts a candidate JSON object from the reply.
+    \item Parses the JSON syntax.
+    \item Requires a top-level object.
+    \item Checks required fields and their expected types or values.
+    \item Validates citation objects and citation tag format.
+    \item Converts validated data into \texttt{Citation} and \texttt{Answer} objects.
+    \item Preserves the original model reply for debugging.
+\end{enumerate}
+
+The generation function calls this parser after receiving the model response. A parsing failure becomes a structured error answer; a successful parse becomes an answer with usage metadata attached.
+
+The work was checked with 17 focused parser tests, the full test suite, pre-commit checks, and a pipeline smoke test. These checks cover the parser's expected success and failure cases as well as its integration with the wider RAG pipeline.
+
+\appendix
+\section{Useful commands}
+
+\begin{lstlisting}[language=bash]
+# Run only the parser tests
+uv run pytest tests/gen/test_parse_answer.py -v
+
+# Run the complete test suite
+uv run pytest
+
+# Run pre-commit checks on all files
+uv run pre-commit run --all-files
+
+# Run the RAG smoke test
+uv run python -m rag.run --config tests/ci.yaml --name smoke --overwrite
+
+\end{lstlisting}
+
+\end{document}
