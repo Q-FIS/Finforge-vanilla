@@ -117,7 +117,12 @@ def run_pipeline(cfg: Config) -> list[Result]:
             )
 
         # Steps 7-8: build the prompt's passages, and ask the model.
-        context = build_context(retrieval.hits[: cfg.retrieve.k], cfg.context)
+        context = build_context(
+            retrieval.hits[: cfg.retrieve.k],
+            cfg.context,
+            question=question.question,
+            llm=llm,
+        )
         answer = generate_answer(question.question, context, llm, cfg.prompt)
 
         # Steps 9-10: check citations, score, and record everything.

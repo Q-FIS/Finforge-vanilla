@@ -38,6 +38,12 @@ retrieve:
 context:
   max_tokens: 3000
   order: rank                    # rank | gold_at:<i> (E8)
+  compression_enabled: false     # relevance-aware compression of oversized passages
+  relevance_mode: llm            # llm | lexical
+  relevance_threshold: 0.7
+  compression_target_tokens: 200
+  min_compression_budget: 10
+  mark_compressed_in_header: true
 
 llm:
   provider: anthropic            # DECISIONS.md D3; key in env ANTHROPIC_API_KEY
