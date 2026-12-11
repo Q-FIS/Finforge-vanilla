@@ -7,8 +7,7 @@ The model must reply with JSON like:
     {"status": "answered", "answer": "₹1,45,000 crore [C1]",
      "citations": [{"tag": "C1", "quote": "Revenue from operations 1,45,000"}]}
 
-STUB: if the reply is not valid JSON we give up straight away (the real
-version retries once).
+
 """
 
 from __future__ import annotations
@@ -129,26 +128,54 @@ def parse_answer(reply: str) -> tuple[Answer | None, str]:
 
 
 def generate_answer(question: str, context: Context, llm: LLM, cfg: PromptConfig) -> Answer:
-    """Build the prompt, call the model, and turn its reply into an Answer."""
-    messages = render_messages(cfg.template, question, context.text)
-    reply, usage = llm.complete(messages)
-    usage.prompt_version = cfg.template
+    """Build the prompt, call the model, and retry once if its reply is invalid."""
 
-    # Parse and validate the model's reply.
+    # 1. Select the prompt template.
+    if not context.passages:
+        template = "closed_book_v1"
+    else:
+        template = cfg.template
+
+    # 2. Build the initial conversation.
+    messages = render_messages(template, question, context.text)
+
+    # 3. Make the first LLM call and parse its response.
+    reply, usage = llm.complete(messages)
     answer, error = parse_answer(reply)
 
-    # If parsing failed, return an Answer containing the error.
+    # 4. If parsing failed, ask the LLM to correct its response.
     if answer is None:
-        return Answer(
-            status="error",
-            text="",
-            citations=[],
-            raw=reply,
-            usage=usage,
-            error=error,
-        )
+        messages += [
+            {"role": "assistant", "content": reply},
+            {
+                "role": "user",
+                "content": f"Your reply was not valid: {error}. Reply again with JSON only.",
+            },
+        ]
 
-    # Attach the token usage information to the parsed answer.
+        # 5. Make the second LLM call.
+        retry_reply, retry_usage = llm.complete(messages)
+        retry_answer, retry_error = parse_answer(retry_reply)
+
+        # 6. Add token usage from both calls.
+        usage.tokens_in += retry_usage.tokens_in
+        usage.tokens_out += retry_usage.tokens_out
+
+        # 7. If the second response is also invalid, return an error.
+        if retry_answer is None:
+            return Answer(
+                status="error",
+                text="",
+                citations=[],
+                raw=retry_reply,
+                usage=usage,
+                error=retry_error,
+            )
+
+        answer = retry_answer
+
+    # 8. Record the selected prompt template and usage.
+    usage.prompt_version = template
     answer.usage = usage
 
     return answer
