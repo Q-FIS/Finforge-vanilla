@@ -7,8 +7,8 @@ The model must reply with JSON like:
     {"status": "answered", "answer": "₹1,45,000 crore [C1]",
      "citations": [{"tag": "C1", "quote": "Revenue from operations 1,45,000"}]}
 
-STUB: a placeholder prompt, and if the reply is not valid JSON we give up
-straight away (the real version retries once).
+STUB: if the reply is not valid JSON we give up straight away (the real
+version retries once).
 """
 
 from __future__ import annotations
@@ -17,15 +17,13 @@ import json
 
 from rag.config import PromptConfig
 from rag.gen.llm import LLM
+from rag.gen.prompts import render_messages
 from rag.schema import Answer, Citation, Context
 
 
 def generate_answer(question: str, context: Context, llm: LLM, cfg: PromptConfig) -> Answer:
     """Build the prompt, call the model, and turn its reply into an Answer."""
-    messages = [  # STUB(GEN-03): the real prompt will live in gen/prompts/
-        {"role": "system", "content": "Answer only from the passages. Reply in JSON."},
-        {"role": "user", "content": f"{context.text}\n\nQuestion: {question}"},
-    ]
+    messages = render_messages(cfg.template, question, context.text)
     reply, usage = llm.complete(messages)
     usage.prompt_version = cfg.template
 
