@@ -10,9 +10,15 @@ STUB: nothing is extracted, nothing is filtered, nothing is removed.
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
+
 import numpy as np
 
+from rag.match import coverage
 from rag.schema import Chunk, Filters, Hit, RegistryEntry
+
+logger = logging.getLogger(__name__)
 
 
 def extract_filters(question: str, registry: dict[str, RegistryEntry]) -> Filters:
@@ -28,4 +34,18 @@ def allowed_mask(chunks: list[Chunk], filters: Filters) -> np.ndarray:
 
 def dedupe(hits: list[Hit]) -> list[Hit]:
     """Remove hits that mostly repeat a better hit (overlapping chunks)."""
-    return hits  # STUB(RET-10): nothing removed
+    kept: list[Hit] = []
+    dropped: list[str] = []
+    for hit in hits:  # hits are already best first
+        repeats = any(
+            k.chunk.doc_id == hit.chunk.doc_id and coverage(hit.chunk.text, k.chunk.text) > 0.5
+            for k in kept
+        )
+        if repeats:
+            dropped.append(hit.chunk.chunk_id)
+        else:
+            kept.append(hit)
+
+    if dropped:
+        logger.info("dedupe dropped %s", dropped)
+    return [replace(h, rank=i) for i, h in enumerate(kept, start=1)]
