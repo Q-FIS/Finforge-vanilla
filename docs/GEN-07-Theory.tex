@@ -1,0 +1,448 @@
+\documentclass[12pt,a4paper]{article}
+
+% -------------------------------------------------
+% Packages and page layout
+% -------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{setspace}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{array}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue,
+    pdftitle={GEN-07: Answer Generation and Single Retry},
+    pdfauthor={Ram Charan}
+}
+
+\onehalfspacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+
+% -------------------------------------------------
+% Python listing style
+% -------------------------------------------------
+\definecolor{codegray}{RGB}{245,245,245}
+\definecolor{codeblue}{RGB}{35,75,150}
+\definecolor{codegreen}{RGB}{35,120,70}
+\definecolor{codepurple}{RGB}{130,55,145}
+\definecolor{codecomment}{RGB}{100,100,100}
+
+\lstdefinestyle{pythonstyle}{
+    language=Python,
+    backgroundcolor=\color{codegray},
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{codeblue}\bfseries,
+    stringstyle=\color{codegreen},
+    commentstyle=\color{codecomment}\itshape,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    stepnumber=1,
+    numbersep=8pt,
+    showstringspaces=false,
+    breaklines=true,
+    breakatwhitespace=false,
+    tabsize=4,
+    frame=single,
+    rulecolor=\color{black!25},
+    columns=fullflexible,
+    keepspaces=true,
+    captionpos=b
+}
+
+\lstset{style=pythonstyle}
+
+% -------------------------------------------------
+% Document information
+% -------------------------------------------------
+\title{\textbf{GEN-07: Answer Generation and Single Retry}\\[0.5em]
+\large FinForge Vanilla RAG Project}
+\author{Ram Charan}
+\date{\today}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    {\LARGE\bfseries GEN-07: Answer Generation and Single Retry\par}
+    \vspace{0.7cm}
+    {\Large FinForge Vanilla RAG Project\par}
+    \vspace{2cm}
+    {\large Technical Documentation\par}
+    \vfill
+    {\large Author: Ram Charan\par}
+    \vspace{0.4cm}
+    {\large \today\par}
+    \vspace*{1.5cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+
+GEN-07 implements the answer-generation step of the FinForge retrieval-augmented generation (RAG) pipeline. Its responsibility is to send a user's question and the available context to a language model (LLM), interpret the model's response, and make one retry when the response cannot be parsed into the expected answer structure.
+
+The function implemented for this issue is \texttt{generate\_answer()}, located in \path{src/rag/gen/generate.py}. It uses the existing prompt-rendering and answer-parsing components rather than reimplementing them.
+
+The central behaviour is deliberately limited to one retry. If the first response is invalid, the function adds the invalid assistant response and a corrective user instruction to the existing conversation, then calls the model once more. If the second response is also invalid, the function returns an error answer.
+
+\section{Issue Scope and Requirements}
+
+The repository's Step 8 description assigns answer parsing to GEN-06 and the generation function to GEN-07. The prompt text is owned by G1 under GEN-03. GEN-07 connects these pieces into the answer-generation operation.
+
+The implementation follows these requirements:
+
+\begin{enumerate}[leftmargin=*]
+    \item Select \texttt{closed\_book\_v1} when the retrieval context contains no passages. Otherwise, select the template configured by \texttt{cfg.template}.
+    \item Build the initial message sequence with \texttt{render\_messages(template, question, context.text)}.
+    \item Call \texttt{llm.complete(messages)} and pass the reply to \texttt{parse\_answer()}.
+    \item If parsing fails, append the invalid assistant reply and a user instruction requesting JSON only.
+    \item Make exactly one retry and parse the retry response.
+    \item If the retry also fails, return an error \texttt{Answer} containing the retry response and parsing error.
+    \item If a retry occurs, add the input and output token counts from both calls.
+    \item Record the selected prompt template in \texttt{usage.prompt\_version}.
+\end{enumerate}
+
+\section{Position in the RAG Pipeline}
+
+A RAG system retrieves relevant information and supplies it to a language model so that the generated answer can be grounded in that information. GEN-07 operates after the retrieval and context-building stages. It does not perform document retrieval, chunking, or ranking.
+
+The relevant high-level flow is:
+
+\begin{enumerate}[leftmargin=*]
+    \item The upstream pipeline provides the user's question and a \texttt{Context} object.
+    \item GEN-07 chooses the prompt template based on whether passages are available.
+    \item The prompt renderer constructs the model messages.
+    \item The LLM generates a response.
+    \item GEN-06's \texttt{parse\_answer()} validates and converts the response.
+    \item GEN-07 returns the parsed answer, or retries once before returning an error.
+\end{enumerate}
+
+The main data objects used by the function are:
+
+\begin{itemize}[leftmargin=*]
+    \item \texttt{question}: the question asked by the user.
+    \item \texttt{context}: a \texttt{Context} object. Its \texttt{passages} field indicates whether retrieved passages are available, while \texttt{text} contains the context text passed to the prompt renderer.
+    \item \texttt{llm}: an object implementing the LLM interface and its \texttt{complete()} method.
+    \item \texttt{cfg}: the prompt configuration, including the configured template name.
+    \item \texttt{Answer}: the structured result returned by answer parsing or constructed for a failed retry.
+\end{itemize}
+
+\section{Prompt-Template Selection}
+
+The function first checks whether \texttt{context.passages} is empty:
+
+\begin{lstlisting}[caption={Prompt-template selection}]
+if not context.passages:
+    template = "closed_book_v1"
+else:
+    template = cfg.template
+\end{lstlisting}
+
+When there are no retrieved passages, the function uses \texttt{closed\_book\_v1}. This makes the no-retrieval case explicit rather than using a prompt intended for evidence-grounded generation. When passages exist, the function uses the template selected in the prompt configuration.
+
+The check is based on \texttt{context.passages}, not on whether the context text happens to be an empty-looking string. The passages collection represents whether retrieval supplied evidence to the generation stage.
+
+\section{Building the Initial Conversation}
+
+After selecting the template, GEN-07 calls the prompt renderer:
+
+\begin{lstlisting}[caption={Rendering the initial messages}]
+messages = render_messages(template, question, context.text)
+\end{lstlisting}
+
+The renderer is responsible for combining the selected prompt template, the user's question, and the context text into the message format expected by the LLM interface. GEN-07 does not manually recreate the prompt text. Reusing \texttt{render\_messages()} keeps prompt construction in the existing prompt module.
+
+The resulting \texttt{messages} value is then passed to \texttt{llm.complete()}.
+
+\section{First LLM Call and Answer Parsing}
+
+The first model call returns two values:
+
+\begin{lstlisting}[caption={First model call and parsing}]
+reply, usage = llm.complete(messages)
+usage.prompt_version = template
+answer, error = parse_answer(reply)
+\end{lstlisting}
+
+\texttt{reply} is the raw text generated by the model. \texttt{usage} contains usage information for the model call, including token counts. The selected template name is recorded in \texttt{usage.prompt\_version} immediately after the first call.
+
+The function then passes the raw reply to \texttt{parse\_answer()}, which belongs to the GEN-06 parsing work. The parser returns a pair:
+
+\begin{itemize}[leftmargin=*]
+    \item A validated \texttt{Answer} object and an empty error string when the response is valid.
+    \item \texttt{None} and an error description when the response is invalid.
+\end{itemize}
+
+GEN-07 uses the parser's result to decide whether to return the answer or perform its single retry. It does not duplicate the JSON validation rules implemented by GEN-06.
+
+\section{Retry Mechanism}
+
+A retry is required only when \texttt{parse\_answer()} returns \texttt{None}. A valid parsed response, including a valid response whose status is \texttt{insufficient\_evidence}, is not a parsing failure and therefore does not trigger this retry path.
+
+\subsection{Extending the Existing Conversation}
+
+When the first response is invalid, the function appends two messages:
+
+\begin{lstlisting}[caption={Messages appended before the retry}]
+messages += [
+    {"role": "assistant", "content": reply},
+    {
+        "role": "user",
+        "content": f"Your reply was not valid: {error}. Reply again with JSON only.",
+    },
+]
+\end{lstlisting}
+
+The first appended message records what the assistant actually returned. The second message tells the model that its previous response was invalid, includes the parser's error description, and asks it to reply again using JSON only.
+
+The use of \texttt{+=} extends the existing message list. It does not replace the original system and user messages. Consequently, the retry call retains the original prompt, question, and context, together with the invalid response and corrective instruction.
+
+\subsection{Second Model Call}
+
+The function makes one more call using the extended conversation:
+
+\begin{lstlisting}[caption={Retry call and parsing}]
+retry_reply, retry_usage = llm.complete(messages)
+retry_answer, retry_error = parse_answer(retry_reply)
+\end{lstlisting}
+
+The retry response is parsed independently. The variables \texttt{retry\_reply}, \texttt{retry\_usage}, \texttt{retry\_answer}, and \texttt{retry\_error} keep the second attempt's values distinct from the first attempt's values.
+
+There is no loop around this logic. Therefore, the function cannot retry indefinitely: it makes at most two LLM calls.
+
+\section{Token-Usage Accumulation}
+
+When the retry occurs, the function adds the token counts from the second call to the counts from the first call:
+
+\begin{lstlisting}[caption={Adding token counts from both calls}]
+usage.tokens_in += retry_usage.tokens_in
+usage.tokens_out += retry_usage.tokens_out
+\end{lstlisting}
+
+The first call's usage object is retained as the accumulated usage object. The retry's input-token count is added to its existing input-token count, and the retry's output-token count is added to its existing output-token count.
+
+For example, if the first call uses 100 input tokens and 20 output tokens, and the retry uses 130 input tokens and 15 output tokens, the accumulated values become 230 input tokens and 35 output tokens. These values are illustrative only.
+
+The implementation explicitly accumulates \texttt{tokens\_in} and \texttt{tokens\_out}. It does not add other usage fields unless separately required by the usage schema or a future issue.
+
+\section{Handling a Second Invalid Response}
+
+If the retry parser also returns \texttt{None}, the function returns an error result:
+
+\begin{lstlisting}[caption={Error result after an unsuccessful retry}]
+if retry_answer is None:
+    return Answer(
+        status="error",
+        text="",
+        citations=[],
+        raw=retry_reply,
+        usage=usage,
+        error=retry_error,
+    )
+\end{lstlisting}
+
+The returned object has the following meaning:
+
+\begin{itemize}[leftmargin=*]
+    \item \texttt{status="error"}: generation did not produce a valid parsed answer after the retry.
+    \item \texttt{text=""}: no validated answer text is returned.
+    \item \texttt{citations=[]}: no validated citations are returned.
+    \item \texttt{raw=retry\_reply}: the raw text from the second attempt is preserved for diagnosis.
+    \item \texttt{usage=usage}: the accumulated usage information from both calls is preserved.
+    \item \texttt{error=retry\_error}: the parsing error from the second attempt is returned.
+\end{itemize}
+
+The prompt version is assigned immediately after the first LLM call, before either parsing outcome can lead to an early return. This ordering is important: the error path returns before reaching the final successful-answer attachment, so the selected template must already have been recorded in the usage object.
+
+\section{Successful Return}
+
+If the first response is valid, no retry is performed. If the first response is invalid but the retry is valid, the parsed retry answer is used. Both successful paths reach the final attachment:
+
+\begin{lstlisting}[caption={Attaching usage to the successful answer}]
+answer.usage = usage
+return answer
+\end{lstlisting}
+
+For a successful retry, \texttt{usage} already contains the combined input and output token counts. For a successful first response, it contains the first call's usage. In both cases, the selected prompt version has already been recorded.
+
+\section{Complete GEN-07 Function}
+
+The following listing presents the complete \texttt{generate\_answer()} implementation for GEN-07. The existing \texttt{parse\_answer()} function is not repeated here because its parsing and validation responsibility belongs to GEN-06.
+
+\begin{lstlisting}[caption={Complete generate\_answer() implementation}]
+def generate_answer(question: str, context: Context, llm: LLM, cfg: PromptConfig) -> Answer:
+    """Build the prompt, call the model, and retry once if its reply is invalid."""
+
+    # 1. Select the prompt template.
+    if not context.passages:
+        template = "closed_book_v1"
+    else:
+        template = cfg.template
+
+    # 2. Build the initial conversation.
+    messages = render_messages(template, question, context.text)
+
+    # 3. Make the first LLM call and parse its response.
+    reply, usage = llm.complete(messages)
+    usage.prompt_version = template
+    answer, error = parse_answer(reply)
+
+    # 4. If parsing failed, ask the LLM to correct its response.
+    if answer is None:
+        messages += [
+            {"role": "assistant", "content": reply},
+            {
+                "role": "user",
+                "content": f"Your reply was not valid: {error}. Reply again with JSON only.",
+            },
+        ]
+
+        # 5. Make the second LLM call.
+        retry_reply, retry_usage = llm.complete(messages)
+        retry_answer, retry_error = parse_answer(retry_reply)
+
+        # 6. Add token usage from both calls.
+        usage.tokens_in += retry_usage.tokens_in
+        usage.tokens_out += retry_usage.tokens_out
+
+        # 7. If the second response is also invalid, return an error.
+        if retry_answer is None:
+            return Answer(
+                status="error",
+                text="",
+                citations=[],
+                raw=retry_reply,
+                usage=usage,
+                error=retry_error,
+            )
+
+        answer = retry_answer
+
+    # 8. Attach the accumulated usage information to the answer.
+    answer.usage = usage
+
+    return answer
+\end{lstlisting}
+
+\section{Tests}
+
+The GEN-07 tests are located in \texttt{tests/gen/test\_generate.py}. They exercise the externally visible behaviour of \texttt{generate\_answer()} using the project's fake LLM implementation. A small recording fake is used by the empty-context test to inspect the messages passed to the model.
+
+\subsection{Valid First Response}
+
+\textbf{Test:} \texttt{test\_generate\_answer\_valid\_response}
+
+The fake LLM returns valid JSON on its first call. The test verifies that the parsed answer has status \texttt{answered}, contains the expected answer text, and that the LLM was called exactly once. This confirms that a valid first response does not trigger an unnecessary retry.
+
+\subsection{Invalid First Response, Valid Retry}
+
+\textbf{Test:} \texttt{test\_generate\_answer\_retries\_after\_invalid\_response}
+
+The fake LLM first returns invalid text and then returns valid JSON. The test verifies that the final answer is successful, that the expected answer text is returned, that exactly two calls were made, and that usage information is attached to the answer.
+
+\subsection{Both Responses Invalid}
+
+\textbf{Test:} \texttt{test\_generate\_answer\_returns\_error\_after\_failed\_retry}
+
+The fake LLM returns invalid text on both calls. The test verifies that the function returns an error status, an empty answer text, the raw second response, a non-empty parsing error, and exactly two LLM calls.
+
+The test also verifies the usage metadata:
+
+\begin{lstlisting}[caption={Assertions for usage metadata on the error path}]
+assert answer.usage is not None
+assert answer.usage.prompt_version == "grounded_v1"
+\end{lstlisting}
+
+These assertions protect the failed-retry path. They confirm that usage is retained and that the selected prompt template is recorded even though generation ends in an error.
+
+\subsection{Empty Retrieval Context}
+
+\textbf{Test:} \texttt{test\_generate\_answer\_uses\_closed\_book\_template\_for\_empty\_context}
+
+This test supplies a context with no passages while configuring \texttt{grounded\_v1}. It records the messages sent to the fake LLM and compares the system message with the contents of \texttt{closed\_book\_v1.txt}. This verifies that an empty retrieval context overrides the configured grounded template and selects the closed-book prompt.
+
+\subsection{Test Execution}
+
+The focused GEN-07 tests were run with:
+
+\begin{lstlisting}
+uv run pytest tests/gen/test_generate.py -v
+\end{lstlisting}
+
+The complete project test suite was run with:
+
+\begin{lstlisting}
+uv run pytest
+\end{lstlisting}
+
+Both commands ran successfully.
+
+\section{Design Decisions and Scope Boundaries}
+
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Reuse existing components:} GEN-07 reuses the existing message-rendering helper and GEN-06 parser rather than duplicating prompt construction or JSON validation.
+    \item \textbf{Retry only parsing failures:} a retry is triggered when the parser returns \texttt{None}. A structurally valid parsed answer is accepted according to its status.
+    \item \textbf{Retry at most once:} the function contains one explicit retry call and does not use an unbounded loop.
+    \item \textbf{Preserve conversation history:} the invalid assistant response and corrective user message are appended to the original messages, retaining the original question and context.
+    \item \textbf{Preserve diagnostic information:} if the retry fails, the raw second response and second parsing error are returned.
+    \item \textbf{Accumulate token counts:} input and output token counts from both calls are added when a retry occurs.
+    \item \textbf{Record the selected template early:} prompt-version metadata is set immediately after the first call so it is available on both success and early error returns.
+\end{enumerate}
+
+GEN-07 does not change the retrieval algorithm, prompt-template contents, LLM provider implementation, or the validation rules owned by GEN-06. Its responsibility is to orchestrate prompt selection, model invocation, parsing, a single retry, and the final answer construction.
+
+\section{Files Involved}
+
+\begin{center}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.43\textwidth} >{\raggedright\arraybackslash}p{0.49\textwidth}}
+    \toprule
+    \textbf{File} & \textbf{Role in GEN-07} \\
+    \midrule
+    \texttt{src/rag/gen/generate.py} & Implements answer generation and the single-retry flow. \\
+    \texttt{tests/gen/test\_generate.py} & Tests successful generation, retry behaviour, failed retry, and empty-context prompt selection. \\
+    \texttt{src/rag/gen/prompts.py} & Provides the existing message-rendering function used by GEN-07. \\
+    \texttt{src/rag/gen/llm.py} & Defines the LLM interface and fake LLM used by tests. \\
+    \texttt{src/rag/schema.py} & Defines the structured context, answer, and usage-related data models. \\
+    \bottomrule
+\end{tabular}
+\end{center}
+
+\section{Validation Summary}
+
+The following validation was completed during the GEN-07 development workflow:
+
+\begin{itemize}[leftmargin=*]
+    \item The four focused tests in \texttt{tests/gen/test\_generate.py} passed.
+    \item The complete project test suite passed after the regression-test update.
+    \item The repository's pre-commit checks passed during the implementation commit, including whitespace checks, end-of-file checks, large-file checks, Ruff formatting, and Ruff linting.
+\end{itemize}
+
+The test commands used were:
+
+\begin{lstlisting}
+uv run pytest tests/gen/test_generate.py -v
+uv run pytest
+\end{lstlisting}
+
+\section{Conclusion}
+
+GEN-07 completes the answer-generation orchestration for the RAG pipeline. It selects the appropriate prompt template, renders the model conversation, calls the LLM, and delegates response validation to the existing GEN-06 parser. If parsing fails, it gives the model one opportunity to correct its response while preserving the original conversation. A second failure produces a structured error answer containing the retry response, parsing error, and accumulated usage information.
+
+The implementation also records the selected prompt template before entering any branch that may return early. This ensures that prompt-version metadata remains available for failed generation attempts as well as successful answers. The focused tests and complete project test suite passed after this behaviour was covered by a regression assertion.
+
+\end{document}
