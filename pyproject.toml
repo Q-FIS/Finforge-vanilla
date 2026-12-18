@@ -14,6 +14,7 @@ dependencies = [
     "ranx",
     "pyyaml",
     "dacite",
+    "anthropic",
 ]
 
 [dependency-groups]

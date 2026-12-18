@@ -1,0 +1,603 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\DeclareUnicodeCharacter{20B9}{\text{INR\,}}
+
+\usepackage[margin=0.85in]{geometry}
+\usepackage{parskip}
+\usepackage{lmodern}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable,listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{lastpage}
+\usepackage{hyperref}
+
+\definecolor{Navy}{HTML}{0F2942}
+\definecolor{SlateBlue}{HTML}{1E40AF}
+\definecolor{TealAccent}{HTML}{0F766E}
+\definecolor{AmberAccent}{HTML}{B45309}
+\definecolor{CrimsonAccent}{HTML}{B91C1C}
+\definecolor{MutedGray}{HTML}{475569}
+\definecolor{RuleGray}{HTML}{CBD5E1}
+\definecolor{SoftSlate}{HTML}{F8FAFC}
+\definecolor{TintBlue}{HTML}{EFF6FF}
+\definecolor{TintTeal}{HTML}{F0FDFA}
+\definecolor{TintAmber}{HTML}{FFFBEB}
+\definecolor{TintRed}{HTML}{FEF2F2}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=SlateBlue,
+    urlcolor=SlateBlue,
+    citecolor=SlateBlue,
+    pdftitle={GEN-01: Anthropic LLM Client and Deterministic Disk Cache},
+    pdfauthor={Finforge Engineering}
+}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{MutedGray}GEN-01 \textperiodcentered\ Implementation Guide}
+\fancyhead[R]{\small\color{MutedGray}\texttt{src/rag/gen/llm.py}}
+\fancyfoot[C]{\small\color{MutedGray}Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{RuleGray}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{
+    \fancyhf{}
+    \fancyfoot[C]{\small\color{MutedGray}Page \thepage\ of \pageref{LastPage}}
+    \renewcommand{\headrulewidth}{0pt}
+    \renewcommand{\footrulewidth}{0pt}
+}
+
+\titleformat{\section}
+    {\Large\bfseries\color{Navy}}
+    {\thesection.}{0.5em}{}
+    [\vspace{2pt}{\color{RuleGray}\titlerule[0.6pt]}]
+\titleformat{\subsection}
+    {\large\bfseries\color{SlateBlue}}
+    {\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\setlist[itemize]{topsep=3pt,itemsep=3pt,parsep=0pt,leftmargin=1.4em}
+\setlist[enumerate]{topsep=3pt,itemsep=3pt,parsep=0pt,leftmargin=1.4em}
+
+\newtcolorbox{callout}[2][SlateBlue]{
+    enhanced,
+    breakable,
+    colback=SoftSlate,
+    colframe=RuleGray,
+    boxrule=0.4pt,
+    borderline west={2.5pt}{0pt}{#1},
+    arc=2pt,
+    left=8pt,
+    right=8pt,
+    top=6pt,
+    bottom=6pt,
+    fonttitle=\bfseries\small\color{#1},
+    title={#2}
+}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    columns=fullflexible,
+    keepspaces=true,
+    backgroundcolor=\color{SoftSlate},
+    frame=single,
+    framerule=0.4pt,
+    rulecolor=\color{RuleGray},
+    showstringspaces=false,
+    xleftmargin=4pt,
+    xrightmargin=4pt,
+    aboveskip=6pt,
+    belowskip=6pt
+}
+
+\begin{document}
+\thispagestyle{plain}
+
+{\noindent\small\bfseries\color{MutedGray}GEN-01 \textperiodcentered\ IMPLEMENTATION GUIDE}\\[3pt]
+{\noindent\LARGE\bfseries\color{Navy}Anthropic LLM Client \& Deterministic Disk Cache}\\[4pt]
+{\noindent\normalsize\color{MutedGray}Production architecture, request normalization, atomic caching, and offline verification for \texttt{src/rag/gen/llm.py}}\\[6pt]
+\noindent{\color{Navy}\rule{\textwidth}{1.4pt}}\\[4pt]
+{\noindent\small\color{MutedGray}%
+\textbf{Issue:} \texttt{issues/GEN-01.md} \quad\textperiodcentered\quad
+\textbf{Module:} \texttt{src/rag/gen/llm.py} \quad\textperiodcentered\quad
+\textbf{Tests:} \texttt{tests/gen/test\_llm.py}}
+
+\vspace{8pt}
+
+\section{Purpose \& Pipeline Role}
+
+In the Finforge RAG pipeline, \textbf{Step 8 (\texttt{generate\_answer})} turns a rendered \texttt{Context} (\texttt{GEN-05}) and prompt template (\texttt{GEN-03}) into a conversation (\texttt{list[Message]}) and hands it to an \texttt{LLM} client via \texttt{llm.complete(messages)}. \texttt{src/rag/gen/llm.py} is the sole boundary between Finforge and Anthropic's Messages API (\texttt{claude-haiku-5-5}), as illustrated in Figure~\ref{fig:pipeline-wiring}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    pnode/.style={
+        draw=RuleGray, fill=SoftSlate, rounded corners=2pt,
+        align=center, inner sep=4pt, minimum height=0.95cm
+    },
+    cnode/.style={
+        draw=SlateBlue, fill=TintBlue, rounded corners=2pt,
+        align=center, inner sep=4pt, minimum height=0.95cm
+    },
+    tnode/.style={
+        draw=TealAccent, fill=TintTeal, rounded corners=2pt,
+        align=center, inner sep=4pt, minimum height=0.95cm
+    },
+    arr/.style={->, thick, draw=Navy}
+]
+    \node[pnode, minimum width=2.4cm] (run) at (1.2, 0.0)
+        {\textbf{\texttt{run\_pipeline()}}\\ \scriptsize\color{MutedGray}\texttt{[EVAL-05]}};
+
+    \node[pnode, minimum width=2.3cm] (getllm) at (4.3, 0.0)
+        {\textbf{\texttt{get\_llm()}}\\ \scriptsize\color{MutedGray}\texttt{cfg.llm}};
+
+    \node[pnode, minimum width=3.1cm] (fake) at (8.0, 0.9)
+        {\textbf{\texttt{FakeLLM}}\\ \scriptsize\color{MutedGray}\texttt{fake=True} (CI \& tests)};
+
+    \node[cnode, minimum width=3.1cm] (anth) at (8.0, -0.9)
+        {\textbf{\texttt{AnthropicLLM}}\\ \scriptsize\color{MutedGray}\texttt{fake=False} (live \& cached)};
+
+    \node[pnode, minimum width=2.9cm] (gen) at (3.6, -2.1)
+        {\textbf{\texttt{generate\_answer()}}\\ \scriptsize\color{MutedGray}\texttt{[GEN-07]}};
+
+    \node[tnode, minimum width=2.4cm] (out) at (11.6, 0.0)
+        {\textbf{\texttt{(reply, Usage)}}\\ \scriptsize\color{MutedGray}\texttt{prompt\_version=""}};
+
+    \node[pnode, minimum width=2.3cm] (parse) at (14.45, 0.9)
+        {\textbf{\texttt{parse\_answer()}}\\ \scriptsize\color{MutedGray}\texttt{[GEN-06]}};
+
+    \node[pnode, minimum width=2.3cm] (usage) at (14.45, -0.9)
+        {\textbf{\texttt{Result.usage}}\\ \scriptsize\color{MutedGray}\texttt{[EVAL-05]}};
+
+    \draw[arr] (run.east) -- (getllm.west);
+    \draw[arr] (getllm.east) -- ++(0.35, 0) |- (fake.west);
+    \draw[arr] (getllm.east) -- ++(0.35, 0) |- (anth.west);
+    \draw[arr] (gen.east) -| node[pos=0.3, below, font=\scriptsize\color{MutedGray}]{\texttt{complete(messages)}} (anth.south);
+    \draw[arr] (fake.east) -- ++(0.35, 0) |- (out.west);
+    \draw[arr] (anth.east) -- ++(0.35, 0) |- (out.west);
+    \draw[arr] (out.east) -- ++(0.3, 0) |- (parse.west);
+    \draw[arr] (out.east) -- ++(0.3, 0) |- (usage.west);
+\end{tikzpicture}
+\caption{Pipeline wiring of \texttt{get\_llm()} and \texttt{AnthropicLLM.complete()} across evaluation, generation, and CI.}
+\label{fig:pipeline-wiring}
+\end{figure}
+
+Specifically, \texttt{src/rag/gen/llm.py} enforces four contracts across the codebase:
+
+\begin{enumerate}
+    \item \textbf{Generation \& retry contract (\texttt{GEN-06} / \texttt{GEN-07}):} Accepts \texttt{messages: list[dict[str, str]]} containing \texttt{"system"}, \texttt{"user"}, and \texttt{"assistant"} turns (supporting multi-turn JSON repair in \texttt{GEN-07}), strips reasoning blocks from \texttt{response.content}, and returns \texttt{(reply, Usage)} with \texttt{prompt\_version=""} ready for \texttt{generate\_answer()} to stamp \texttt{usage.prompt\_version = cfg.template}.
+    \item \textbf{Token-counting alignment (\texttt{GEN-04}):} Establishes the exact system-message extraction rule (\texttt{\_validate\_and\_split\_messages}) and SHA-256 disk-cache pattern reused by \texttt{src/rag/gen/tokens.py} (\texttt{count\_llm\_tokens}), ensuring prompt token pre-counts match \texttt{Usage.tokens\_in} reported by live calls.
+    \item \textbf{Zero-cost rerun \& Experiment E0 contract (\texttt{DECISIONS.md} D3, \texttt{EVAL-10}):} Hashes \texttt{(model, effort, max\_tokens, messages)} into \texttt{data/cache/llm/<sha256>.json} when \texttt{cfg.cache=True} so re-scoring or re-tracing an experiment costs zero API spend, while bypassing cache reads and writes completely when \texttt{cfg.cache=False} so Experiment E0 can measure the true run-to-run noise floor.
+    \item \textbf{Offline CI safety (\texttt{tests/ci.yaml}):} Routes \texttt{get\_llm(LLMConfig(fake=True))} to \texttt{FakeLLM} and supports constructor injection \texttt{AnthropicLLM(cfg, client=FakeClient())} so automated tests never require \texttt{ANTHROPIC\_API\_KEY} or network access.
+\end{enumerate}
+
+\section{Architecture \& Data-Flow Diagram}
+
+Figure~\ref{fig:complete-architecture} traces the full execution path of \texttt{AnthropicLLM.complete(messages)} along a five-stage vertical spine, separating normal progression from fail-fast errors, cache hits, corrupted-cache recovery, and truncation warnings.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    spine/.style={
+        draw=SlateBlue, fill=TintBlue, rounded corners=2pt,
+        minimum width=6.9cm, text width=6.5cm, align=left, inner sep=5pt
+    },
+    exitbad/.style={
+        draw=CrimsonAccent, fill=TintRed, rounded corners=2pt,
+        minimum width=5.2cm, text width=4.8cm, align=left, inner sep=5pt
+    },
+    exitgood/.style={
+        draw=TealAccent, fill=TintTeal, rounded corners=2pt,
+        minimum width=5.2cm, text width=4.8cm, align=left, inner sep=5pt
+    },
+    sidewarn/.style={
+        draw=AmberAccent, fill=TintAmber, rounded corners=2pt,
+        minimum width=5.2cm, text width=4.8cm, align=left, inner sep=5pt
+    },
+    arr/.style={->, thick, draw=Navy},
+    errarr/.style={->, thick, draw=CrimsonAccent},
+    okarr/.style={->, thick, draw=TealAccent},
+    warnarr/.style={->, thick, draw=AmberAccent},
+    elabel/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
+]
+    % Left vertical spine (x = 3.5)
+    \node[spine] (s1) at (3.5, 0.0)
+        {\textbf{1. Validate \& Split Messages}\\
+         \scriptsize\texttt{\_validate\_and\_split\_messages(messages)}: check non-empty list, valid roles, \texttt{str} content; join \texttt{system} via \texttt{"\textbackslash n\textbackslash n"}.};
+
+    \node[spine] (s2) at (3.5, -2.5)
+        {\textbf{2. Deterministic Cache Lookup}\\
+         \scriptsize If \texttt{cfg.cache=True}: compute SHA-256 over \texttt{(model, effort, max\_tokens, messages)} and check \texttt{data/cache/llm/<key>.json}.};
+
+    \node[spine] (s3) at (3.5, -5.3)
+        {\textbf{3. Build \texttt{kwargs} \& Timed SDK Call}\\
+         \scriptsize Set \texttt{model}, \texttt{max\_tokens}, \texttt{messages}, \texttt{output\_config=\{"effort":...\}}, optional \texttt{system}; never \texttt{temperature}. Measure \texttt{perf\_counter()}.};
+
+    \node[spine] (s4) at (3.5, -8.0)
+        {\textbf{4. Filter Content Blocks \& Check Stop}\\
+         \scriptsize Join \texttt{b.text} for \texttt{b.type == "text"} (strip thinking blocks); inspect \texttt{response.stop\_reason}.};
+
+    \node[spine] (s5) at (3.5, -10.5)
+        {\textbf{5. Build \texttt{Usage} \& Persist Atomically}\\
+         \scriptsize Construct \texttt{Usage(..., cached=False)}. If \texttt{cfg.cache}: write \texttt{.tmp} + \texttt{Path.replace()}. Return \texttt{(reply, usage)}.};
+
+    % Right-side exit & side nodes (x = 12.2)
+    \node[exitbad] (e1) at (12.2, 0.0)
+        {\textbf{ValueError (Fail-Fast)}\\
+         \scriptsize Raised before touching disk or network if empty, invalid role, or no user/assistant turn.};
+
+    \node[exitgood] (e2a) at (12.2, -1.85)
+        {\textbf{Cache Hit (Zero API Spend)}\\
+         \scriptsize Return fresh \texttt{Usage(..., cached=True)} without mutating stored entry.};
+
+    \node[sidewarn] (e2b) at (12.2, -3.45)
+        {\textbf{Corrupted Cache (Self-Repair)}\\
+         \scriptsize Log \texttt{WARNING} on bad JSON/schema/\texttt{bool}; treat as miss and overwrite after API call.};
+
+    \node[exitbad] (e3) at (12.2, -5.45)
+        {\textbf{SDK Error (Propagate)}\\
+         \scriptsize \texttt{APIStatusError} / \texttt{APIConnectionError} after \texttt{max\_retries=1}; write nothing to cache.};
+
+    \node[sidewarn] (e4) at (12.2, -8.0)
+        {\textbf{Truncation Warning}\\
+         \scriptsize On \texttt{stop\_reason == "max\_tokens"}, log \texttt{WARNING} with \texttt{model}, \texttt{max\_tokens}, \texttt{tokens\_out}.};
+
+    % Spine downward transitions
+    \draw[arr] (s1.south) -- node[right, font=\scriptsize\color{MutedGray}]{valid} (s2.north);
+    \draw[arr] (s2.south) -- node[right, font=\scriptsize\color{MutedGray}]{miss or \texttt{cache=False}} (s3.north);
+    \draw[arr] (s3.south) -- node[right, font=\scriptsize\color{MutedGray}]{\texttt{200 OK}} (s4.north);
+    \draw[arr] (s4.south) -- node[right, font=\scriptsize\color{MutedGray}]{\texttt{end\_turn}} (s5.north);
+
+    % Right-side exit arrows (zero crossing)
+    \draw[errarr] (s1.east) -- node[elabel, above]{invalid} (e1.west);
+    \draw[okarr] (6.95, -2.2) -- (8.3, -2.2) |- node[elabel, pos=0.75, above]{hit} (e2a.west);
+    \draw[warnarr] (6.95, -2.8) -- (8.3, -2.8) |- node[elabel, pos=0.75, below]{bad JSON} (e2b.west);
+    \draw[warnarr] (e2b.west) -- (7.8, -3.45) -- (7.8, -4.6) -- (6.95, -4.6);
+    \draw[errarr] (s3.east) -- node[elabel, above]{error} (e3.west);
+    \draw[warnarr] (s4.east) -- node[elabel, above]{\texttt{max\_tokens}} (e4.west);
+    \draw[warnarr] (e4.south) -- (12.2, -9.45) -- (7.8, -9.45) -- (7.8, -10.1) -- (6.95, -10.1);
+\end{tikzpicture}
+\caption{Five-stage execution flow of \texttt{AnthropicLLM.complete()} with fail-fast exits and recovery paths.}
+\label{fig:complete-architecture}
+\end{figure}
+
+\section{Code \& Design Walkthrough}
+
+\subsection{Why \texttt{temperature} Is Omitted and \texttt{output\_config=\{"effort": ...\}} Is Used}
+
+Per \texttt{DECISIONS.md} D3 and \texttt{issues/GEN-01.md}, \texttt{claude-haiku-5-5} rejects any \texttt{temperature} parameter with an HTTP \texttt{400} error. Instead, generation behavior and reasoning depth are controlled via \texttt{output\_config=\{"effort": self.cfg.effort\}} (\texttt{"low"}, \texttt{"medium"}, or \texttt{"high"}, defaulting to \texttt{"low"} in \texttt{config.yaml}). \texttt{AnthropicLLM.complete()} never puts \texttt{"temperature"} in \texttt{kwargs}.
+
+\subsection{Filtering Thinking Blocks \& Detecting \texttt{max\_tokens} Truncation}
+
+Because \texttt{claude-haiku-5-5} performs internal reasoning before emitting its final answer, \texttt{response.content} can contain blocks with \texttt{type == "thinking"} (or \texttt{type == "redacted\_thinking"}) alongside one or more \texttt{type == "text"} blocks:
+\begin{itemize}
+    \item Concatenating raw block attributes blindly or assuming \texttt{response.content[0].text} would either crash with \texttt{AttributeError} on a thinking block or leak chain-of-thought prose ahead of the JSON payload, breaking \texttt{parse\_answer()} (\texttt{GEN-06}).
+    \item \texttt{reply = "".join(block.text for block in response.content if block.type == "text")} extracts strictly the visible assistant reply---and safely returns \texttt{""} if the entire \texttt{max\_tokens} budget (4,000 in \texttt{config.yaml}) was exhausted inside a thinking block before any text block started.
+    \item Whenever \texttt{response.stop\_reason == "max\_tokens"}, \texttt{AnthropicLLM} emits \texttt{logging.warning(...)} naming \texttt{model}, \texttt{max\_tokens}, and \texttt{tokens\_out} so truncated JSON replies are immediately diagnosable in console logs.
+\end{itemize}
+
+\subsection{System-Message Splitting \& Input Validation}
+
+OpenAI-style chat lists keep \texttt{\{"role": "system", "content": ...\}} inside \texttt{messages}, whereas Anthropic's Messages API requires \texttt{system} as a separate top-level parameter and rejects \texttt{"system"} roles inside \texttt{messages}. \texttt{\_validate\_and\_split\_messages(messages)}:
+\begin{enumerate}
+    \item Rejects empty lists, non-lists, non-dict items, unexpected/missing keys, invalid roles outside \texttt{\{"system", "user", "assistant"\}}, non-string contents, and conversations with zero \texttt{"user"}/\texttt{"assistant"} turns by raising \texttt{ValueError} \textbf{before} touching disk or the network.
+    \item Joins multiple non-empty system messages with \texttt{"\textbackslash n\textbackslash n"} without mutating the caller's \texttt{messages} list in place.
+    \item Adds \texttt{kwargs["system"] = system\_text} \textbf{only when \texttt{system\_text} is non-empty}---never passing \texttt{system=None}, which the Anthropic v2 SDK (\texttt{Union[str, Iterable[TextBlockParam]] | Omit}) would otherwise serialize as JSON \texttt{null}.
+\end{enumerate}
+
+Figure~\ref{fig:system-split-thinking-filter} summarizes both boundary transformations: request normalization before \texttt{messages.create()} and block filtering on \texttt{response.content}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    colbox/.style={
+        draw=RuleGray, fill=SoftSlate, rounded corners=2pt
+    },
+    itembox/.style={
+        draw=RuleGray, fill=white, rounded corners=2pt,
+        text width=4.0cm, align=left, inner sep=4pt
+    },
+    sysbox/.style={
+        draw=SlateBlue, fill=TintBlue, rounded corners=2pt,
+        text width=4.0cm, align=left, inner sep=4pt
+    },
+    warnpill/.style={
+        draw=CrimsonAccent, fill=TintRed, rounded corners=2pt,
+        text width=4.0cm, align=center, inner sep=3.5pt
+    },
+    thinkbox/.style={
+        draw=AmberAccent, fill=TintAmber, rounded corners=2pt,
+        text width=4.0cm, align=left, inner sep=4pt
+    },
+    textbox/.style={
+        draw=TealAccent, fill=TintTeal, rounded corners=2pt,
+        text width=4.0cm, align=left, inner sep=4pt
+    },
+    arr/.style={->, thick, draw=Navy}
+]
+    % Pre-drawn background panels
+    \draw[colbox] (0.0, 0.4) rectangle (4.6, -5.2);
+    \draw[colbox] (5.5, 0.4) rectangle (10.1, -5.2);
+    \draw[colbox] (11.0, 0.4) rectangle (15.6, -5.2);
+
+    % Column headers
+    \node[font=\footnotesize\bfseries\color{Navy}] at (2.3, 0.05) {1. Input \texttt{messages}};
+    \node[font=\footnotesize\bfseries\color{Navy}] at (7.8, 0.05) {2. SDK \texttt{create(**kwargs)}};
+    \node[font=\footnotesize\bfseries\color{Navy}] at (13.3, 0.05) {3. \texttt{response.content}};
+
+    % Column 1 items
+    \node[sysbox] (c1a) at (2.3, -0.85)
+        {\textbf{\texttt{role: "system"}} (x2)\\ \scriptsize Grounding + JSON rules};
+    \node[itembox] (c1b) at (2.3, -2.25)
+        {\textbf{\texttt{role: "user"}}\\ \scriptsize\texttt{<context>} + financial query};
+    \node[itembox] (c1c) at (2.3, -3.55)
+        {\textbf{\texttt{role: "assistant"}} (opt.)\\ \scriptsize Multi-turn repair (\texttt{GEN-07})};
+    \node[font=\scriptsize\color{MutedGray}] at (2.3, -4.65) {Caller list never mutated in place};
+
+    % Column 2 items
+    \node[sysbox] (c2a) at (7.8, -0.85)
+        {\textbf{\texttt{system=...}} (joined \texttt{"\textbackslash n\textbackslash n"})\\ \scriptsize Omitted entirely if empty};
+    \node[itembox] (c2b) at (7.8, -2.25)
+        {\textbf{\texttt{messages=other\_messages}}\\ \scriptsize Only \texttt{"user"} \& \texttt{"assistant"}};
+    \node[itembox] (c2c) at (7.8, -3.45)
+        {\textbf{\texttt{output\_config=\{"effort":...\}}}\\ \scriptsize\texttt{"low"} | \texttt{"medium"} | \texttt{"high"}};
+    \node[warnpill] (c2d) at (7.8, -4.55)
+        {\textbf{\color{CrimsonAccent}NO \texttt{temperature}} (HTTP 400)};
+
+    % Column 3 items
+    \node[thinkbox] (c3a) at (13.3, -0.95)
+        {\textbf{\texttt{thinking / redacted}}\\ \scriptsize Stripped before parsing};
+    \node[textbox] (c3b) at (13.3, -2.45)
+        {\textbf{\texttt{text}} blocks (1 or more)\\ \scriptsize Concatenated in order};
+    \node[textbox] (c3c) at (13.3, -3.95)
+        {\textbf{Clean \texttt{reply: str}}\\ \scriptsize Passed to \texttt{parse\_answer()} (\texttt{GEN-06})};
+
+    % Clean non-crossing horizontal arrows
+    \draw[arr] (4.6, -0.85) -- (5.5, -0.85);
+    \draw[arr] (4.6, -2.25) -- (5.5, -2.25);
+    \draw[arr] (10.1, -2.25) -- (11.0, -2.25);
+    \draw[arr] (c3b.south) -- (c3c.north);
+\end{tikzpicture}
+\caption{Three-column flow from caller \texttt{messages} through normalized Anthropic SDK \texttt{kwargs} to text-only \texttt{response.content} filtering.}
+\label{fig:system-split-thinking-filter}
+\end{figure}
+
+\subsection{Deterministic SHA-256 Disk Cache (\texttt{data/cache/llm/<key>.json})}
+
+\begin{itemize}
+    \item \textbf{Complete cache-key schema:} \texttt{\_cache\_key(self.cfg, messages)} hashes canonical JSON (\texttt{sort\_keys=True}, UTF-8 bytes) over \texttt{model}, \texttt{effort}, \texttt{max\_tokens}, and the \textbf{unsplit} \texttt{messages} list (including \texttt{system} messages and full multi-turn history). Changing a single prompt word, switching \texttt{effort} from \texttt{"low"} to \texttt{"medium"}, or lowering \texttt{max\_tokens} produces a completely new SHA-256 filename.
+    \item \textbf{Relative path resolution:} \texttt{\_CACHE\_DIR = Path("data/cache/llm")} is a relative \texttt{Path} resolved against the process's current working directory at call time, allowing tests to isolate all cache I/O via \texttt{monkeypatch.chdir(tmp\_path)}.
+    \item \textbf{Atomic writes:} \texttt{\_write\_cache\_atomic()} writes to a \texttt{tempfile.NamedTemporaryFile(dir=cache\_dir, delete=False)} in the \textbf{same directory} (same filesystem) and commits via \texttt{tmp\_path.replace(cache\_path)} (\texttt{rename(2)}), cleaning up \texttt{.tmp} on error so an interrupted run never leaves a half-written JSON file.
+    \item \textbf{Corrupted-cache self-repair \& immutable \texttt{Usage}:} If an existing cache file contains truncated JSON or invalid field types (including \texttt{bool} masquerading as \texttt{int}), \texttt{\_read\_cache()} logs a warning, returns \texttt{None} (cache miss), and overwrites the bad file cleanly after a fresh API call. On a valid hit, \texttt{\_read\_cache()} instantiates a fresh \texttt{Usage(..., cached=True)} so in-place mutations like \texttt{usage.prompt\_version = cfg.template} in \texttt{generate\_answer()} never leak across calls.
+    \item \textbf{\texttt{cache=False} bypass (Experiment E0):} When \texttt{self.cfg.cache} is \texttt{False}, \texttt{complete()} skips both \texttt{\_read\_cache()} and \texttt{\_write\_cache\_atomic()}, guaranteeing live sampling for \texttt{EVAL-10} even when \texttt{data/cache/llm/} already holds cached responses.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    rowpanel/.style={draw=RuleGray, fill=SoftSlate, rounded corners=2pt},
+    rbox/.style={
+        draw=SlateBlue, fill=white, rounded corners=2pt,
+        text width=3.1cm, align=center, inner sep=4pt, minimum height=1.1cm
+    },
+    wbox/.style={
+        draw=AmberAccent, fill=TintAmber, rounded corners=2pt,
+        text width=3.1cm, align=center, inner sep=4pt, minimum height=1.1cm
+    },
+    tbox/.style={
+        draw=TealAccent, fill=TintTeal, rounded corners=2pt,
+        text width=3.1cm, align=center, inner sep=4pt, minimum height=1.1cm
+    },
+    arr/.style={->, thick, draw=Navy}
+]
+    % Row A: Canonical Cache Key
+    \draw[rowpanel] (0.0, 0.0) rectangle (15.6, -2.0);
+    \node[anchor=west, font=\scriptsize\bfseries\color{SlateBlue}] at (0.2, -0.25)
+        {Row A \textperiodcentered\ Canonical SHA-256 Cache Key Derivation};
+
+    \node[rbox] (a1) at (1.9, -1.15)
+        {\textbf{Controlled Inputs}\\ \scriptsize\texttt{model}, \texttt{effort}, \texttt{max\_tokens}, unsplit \texttt{messages}};
+    \node[rbox] (a2) at (5.8, -1.15)
+        {\textbf{Canonical JSON}\\ \scriptsize\texttt{sort\_keys=True}, UTF-8 bytes};
+    \node[rbox] (a3) at (9.7, -1.15)
+        {\textbf{SHA-256 Digest}\\ \scriptsize 64-hex content key};
+    \node[tbox] (a4) at (13.6, -1.15)
+        {\textbf{CWD Cache Path}\\ \scriptsize\texttt{data/cache/llm/\allowbreak<key>.json}};
+
+    \draw[arr] (a1.east) -- (a2.west);
+    \draw[arr] (a2.east) -- (a3.west);
+    \draw[arr] (a3.east) -- (a4.west);
+
+    % Row B: Corrupted Cache Repair & Atomic Write
+    \draw[rowpanel] (0.0, -2.4) rectangle (15.6, -4.4);
+    \node[anchor=west, font=\scriptsize\bfseries\color{AmberAccent}] at (0.2, -2.65)
+        {Row B \textperiodcentered\ Corrupted Cache Self-Repair \& Atomic Commit};
+
+    \node[wbox] (b1) at (1.9, -3.55)
+        {\textbf{Corrupted Entry}\\ \scriptsize Bad JSON, bad schema, or \texttt{bool} token count};
+    \node[rbox] (b2) at (5.8, -3.55)
+        {\textbf{Warn \& Recompute}\\ \scriptsize\texttt{logging.warning}; fresh API call};
+    \node[rbox] (b3) at (9.7, -3.55)
+        {\textbf{Same-Dir \texttt{.tmp} Write}\\ \scriptsize\texttt{NamedTemporaryFile} in \texttt{cache\_dir}};
+    \node[tbox] (b4) at (13.6, -3.55)
+        {\textbf{Atomic Replace}\\ \scriptsize\texttt{tmp\_path.replace()} (\texttt{rename(2)})};
+
+    \draw[arr] (b1.east) -- (b2.west);
+    \draw[arr] (b2.east) -- (b3.west);
+    \draw[arr] (b3.east) -- (b4.west);
+\end{tikzpicture}
+\caption{Content-addressed SHA-256 cache key construction (Row A) and corrupted-cache atomic repair (Row B).}
+\label{fig:cache-key-atomic-repair}
+\end{figure}
+
+\subsection{Bounded SDK Retries \& Fail-Fast Error Propagation}
+
+\texttt{AnthropicLLM.\_\_init\_\_} initializes \texttt{anthropic.Anthropic(timeout=cfg.timeout\_s, max\_retries=1)} without ever reading or storing \texttt{ANTHROPIC\_API\_KEY} in application code. The SDK automatically retries once on transient timeouts, HTTP \texttt{429} rate limits, and \texttt{5xx} server errors. If the retry still fails, \texttt{anthropic.APIStatusError} and \texttt{anthropic.APIConnectionError} propagate directly to the caller---failed calls are never swallowed into fake empty answers and never written to the disk cache.
+
+\section{Test Coverage Breakdown (\texttt{tests/gen/test\_llm.py})}
+
+All 33 test items (across 12 test functions) execute completely offline in $< 1\text{ s}$ using \texttt{FakeClient} (a \texttt{SimpleNamespace}-based double exposing \texttt{client.messages.create}) and \texttt{monkeypatch.chdir(tmp\_path)}, as summarized in Table~\ref{tab:test-coverage}.
+
+\begin{table}[htbp]
+\centering
+\caption{Offline unit and integration test coverage in \texttt{tests/gen/test\_llm.py} (33 total test items).}
+\label{tab:test-coverage}
+\small
+\begin{tabularx}{\textwidth}{L c L}
+\toprule
+\rowcolor{SoftSlate}
+\textbf{Test Function} & \textbf{Cases} & \textbf{What It Verifies} \\
+\midrule
+\texttt{test\_\allowbreak happy\_\allowbreak path\_\allowbreak reply\_\allowbreak and\_\allowbreak usage\_\allowbreak fields} & 1 & \texttt{reply}, \texttt{Usage.model}, \texttt{prompt\_version == ""}, \texttt{tokens\_in}, \texttt{tokens\_out}, \texttt{latency\_ms >= 0.0}, and \texttt{cached is False} on a cache miss. \\
+\texttt{test\_\allowbreak thinking\_\allowbreak blocks\_\allowbreak filtered\_\allowbreak and\_\allowbreak multiple\_\allowbreak text\_\allowbreak blocks\_\allowbreak joined} & 1 & Strips \texttt{thinking} and \texttt{redacted\_thinking} blocks while concatenating multiple \texttt{text} blocks in order. \\
+\texttt{test\_\allowbreak max\_\allowbreak tokens\_\allowbreak stop\_\allowbreak reason\_\allowbreak logs\_\allowbreak warning} & 1 & No warning on \texttt{end\_turn}; logs \texttt{WARNING} naming model, \texttt{max\_tokens}, and \texttt{tokens\_out} on \texttt{max\_tokens} (including thinking-only exhaustion returning \texttt{""}). \\
+\texttt{test\_\allowbreak disk\_\allowbreak cache\_\allowbreak hit\_\allowbreak skips\_\allowbreak second\_\allowbreak api\_\allowbreak call} & 1 & Identical second call keeps \texttt{fake.calls == 1}, returns \texttt{cached is True}, leaves zero \texttt{.tmp} files, and isolates \texttt{usage.prompt\_version} mutations. \\
+\texttt{test\_\allowbreak cache\_\allowbreak key\_\allowbreak sensitive\_\allowbreak to\_\allowbreak all\_\allowbreak config\_\allowbreak and\_\allowbreak message\_\allowbreak inputs} & 7 & Changing \texttt{model}, \texttt{effort} (\texttt{medium}/\texttt{high}), \texttt{max\_tokens}, system text, user text, or message role triggers a cache miss (\texttt{fake.calls == 2}). \\
+\texttt{test\_\allowbreak cache\_\allowbreak false\_\allowbreak bypasses\_\allowbreak read\_\allowbreak and\_\allowbreak write} & 1 & \texttt{cache=False} calls \texttt{fake} twice, writes no cache folder, and ignores pre-existing cached files on disk (Experiment E0). \\
+\texttt{test\_\allowbreak corrupted\_\allowbreak cache\_\allowbreak logs\_\allowbreak warning\_\allowbreak and\_\allowbreak overwrites\_\allowbreak cleanly} & 6 & Malformed JSON and bad schema payloads (\texttt{[]}, non-\texttt{str} reply, missing fields, \texttt{bool} token count) log a warning, recompute via \texttt{fake}, and repair the file on disk. \\
+\texttt{test\_\allowbreak request\_\allowbreak kwargs\_\allowbreak system\_\allowbreak split\_\allowbreak effort\_\allowbreak and\_\allowbreak no\_\allowbreak temperature} & 1 & Single \& multi-system extraction (\texttt{"\textbackslash n\textbackslash n"}), omitting \texttt{system} when absent/empty, preserving caller \texttt{messages}, \texttt{output\_config=\{"effort": ...\}}, and \texttt{"temperature" not in kwargs}. \\
+\texttt{test\_\allowbreak api\_\allowbreak errors\_\allowbreak propagate\_\allowbreak untouched\_\allowbreak and\_\allowbreak are\_\allowbreak not\_\allowbreak cached} & 1 & \texttt{APIConnectionError} and \texttt{APIStatusError} propagate untouched as the exact raised instance and write nothing to \texttt{data/cache/llm/}. \\
+\texttt{test\_\allowbreak get\_\allowbreak llm\_\allowbreak factory\_\allowbreak routing\_\allowbreak and\_\allowbreak sdk\_\allowbreak init\_\allowbreak kwargs} & 1 & \texttt{get\_llm(fake=True)} $\to$ \texttt{FakeLLM}; \texttt{get\_llm(fake=False)} $\to$ \texttt{AnthropicLLM} passing \texttt{timeout=cfg.timeout\_s, max\_retries=1} with no hardcoded \texttt{api\_key}. \\
+\texttt{test\_\allowbreak input\_\allowbreak validation\_\allowbreak rejects\_\allowbreak empty\_\allowbreak or\_\allowbreak malformed\_\allowbreak messages} & 11 & Rejects \texttt{[]}, \texttt{None}, non-lists, non-dicts, missing/extra keys, unknown roles, non-string fields, and system-only prompts with \texttt{ValueError} before touching cache or \texttt{fake}. \\
+\texttt{test\_\allowbreak integration\_\allowbreak with\_\allowbreak generate\_\allowbreak answer\_\allowbreak fills\_\allowbreak prompt\_\allowbreak version} & 1 & End-to-end \texttt{generate\_answer()} integration with \texttt{AnthropicLLM}: parses JSON after stripping thinking blocks, stamps \texttt{prompt\_version="grounded\_v1"}, and hits disk cache on repeat call. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Worked Example}
+
+Suppose \texttt{generate\_answer()} calls \texttt{AnthropicLLM(LLMConfig()).complete(messages)} with:
+
+\begin{lstlisting}[language=Python]
+messages = [
+    {"role": "system", "content": "Answer only from the passages. Reply in JSON."},
+    {
+        "role": "user",
+        "content": (
+            "<context>\n"
+            "[C1] acme - FY2025 - standalone - p. 4\n"
+            "Profit for the year 16,900\n"
+            "</context>\n\n"
+            "Question: What was Acme standalone profit in FY2025?"
+        ),
+    },
+]
+\end{lstlisting}
+
+\subsection{Exact Request Sent to \texttt{client.messages.create(...)}}
+
+\begin{lstlisting}[language=Python]
+{
+    "model": "claude-haiku-5-5",
+    "max_tokens": 4000,
+    "system": "Answer only from the passages. Reply in JSON.",
+    "messages": [
+        {
+            "role": "user",
+            "content": (
+                "<context>\n"
+                "[C1] acme - FY2025 - standalone - p. 4\n"
+                "Profit for the year 16,900\n"
+                "</context>\n\n"
+                "Question: What was Acme standalone profit in FY2025?"
+            ),
+        }
+    ],
+    "output_config": {"effort": "low"},
+}
+\end{lstlisting}
+
+\subsection{Persisted Cache File on Disk}
+
+Path: \texttt{data/cache/llm/ef11f3adc240464f\allowbreak 7a9a85360b6b012b\allowbreak fe95d38ef5b7045a\allowbreak f299b857393153cd.json}
+
+\begin{lstlisting}
+{
+  "reply": "{\"status\": \"answered\", \"answer\": \"INR 16,900 crore [C1]\", \"citations\": [{\"tag\": \"C1\", \"quote\": \"Profit for the year 16,900\"}]}",
+  "usage": {
+    "model": "claude-haiku-5-5",
+    "prompt_version": "",
+    "tokens_in": 64,
+    "tokens_out": 48,
+    "latency_ms": 842.6,
+    "cached": false
+  }
+}
+\end{lstlisting}
+
+\subsection{Returned \texttt{(reply, Usage)} on First Call (Miss) vs.\ Second Call (Hit)}
+
+\begin{callout}[TealAccent]{Miss vs.\ Hit Return Values}
+\begin{itemize}
+    \item \textbf{Call 1 (cache miss, network call executed):}\\
+    \texttt{Usage(model="claude-haiku-5-5", prompt\_version="", tokens\_in=64, tokens\_out=48, latency\_ms=842.6, cached=False)}
+    \item \textbf{Call 2 (cache hit, zero network I/O):}\\
+    \texttt{Usage(model="claude-haiku-5-5", prompt\_version="", tokens\_in=64, tokens\_out=48, latency\_ms=842.6, cached=True)}
+\end{itemize}
+\end{callout}
+
+\section{How to Run Tests, Linters, Smoke Check \& Manual Live Call}
+
+\begin{lstlisting}[language=bash]
+# 1. Confirm STUB(GEN-01) is completely removed from src/
+grep -rn "STUB(GEN-01)" src/
+
+# 2. Run the GEN-01 offline unit & integration test suite
+uv run pytest tests/gen/test_llm.py -v
+
+# 3. Run the entire repository test suite
+uv run pytest
+
+# 4. Run formatting and lint checks
+uv run ruff format --check && uv run ruff check
+
+# 5. Run the offline end-to-end pipeline smoke test
+uv run python -m rag.run --config tests/ci.yaml --name smoke --overwrite
+\end{lstlisting}
+
+\subsection{Manual Live Smoke Call (\texttt{Done when} Gate)}
+
+Once you export \texttt{ANTHROPIC\_API\_KEY} in your shell (\texttt{export ANTHROPIC\_API\_KEY=...}, never committed to files or chat), run this one-liner and record its output in the PR description:
+
+\begin{lstlisting}[language=bash]
+uv run python -c 'from rag.config import LLMConfig; from rag.gen.llm import get_llm; msgs = [{"role": "system", "content": "Answer in one word."}, {"role": "user", "content": "What is the capital of France?"}]; llm = get_llm(LLMConfig()); print("Prompt:", msgs); r1, u1 = llm.complete(msgs); print("Call 1 (live):", repr(r1), u1); r2, u2 = llm.complete(msgs); print("Call 2 (cached):", repr(r2), u2)'
+\end{lstlisting}
+
+\section{Known Limitations \& Follow-Ups}
+
+\begin{enumerate}
+    \item \textbf{Floating model alias vs.\ silent provider snapshots:} Hashing \texttt{"model": "claude-haiku-5-5"} does not detect if Anthropic updates weights behind a floating model alias; pinning an explicit dated snapshot ID in \texttt{config.yaml} (if needed) naturally invalidates the cache via the \texttt{model} field.
+    \item \textbf{Cached \texttt{latency\_ms} reflects original inference latency:} On a cache hit, \texttt{Usage.latency\_ms} preserves the wall-clock duration recorded during the original API call (while setting \texttt{Usage.cached = True}), rather than measuring the $< 1\text{ ms}$ local JSON read. Latency benchmarks must filter on \texttt{usage.cached is False} or run with \texttt{llm.cache: false}.
+    \item \textbf{Determinism vs.\ variance measurement:} With \texttt{llm.cache: true} (the default in \texttt{config.yaml}), repeated runs return identical cached answers and mask stochastic sampling noise. Experiment E0 (\texttt{EVAL-10}) explicitly sets \texttt{llm.cache: false} across 3 baseline runs to quantify run-to-run score spread (\texttt{eval/noise.json}).
+\end{enumerate}
+
+\end{document}
