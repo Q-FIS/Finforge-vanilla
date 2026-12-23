@@ -87,6 +87,12 @@ class RetrieveConfig:
 class ContextConfig:
     max_tokens: int = 3000
     order: str = "rank"  # "rank", or "gold_at:<position>" for experiment E8
+    compression_enabled: bool = False
+    relevance_mode: Literal["llm", "lexical"] = "llm"
+    relevance_threshold: float = 0.7
+    compression_target_tokens: int = 200
+    min_compression_budget: int = 10
+    mark_compressed_in_header: bool = True
 
 
 @dataclass
@@ -199,8 +205,16 @@ def check_values(cfg: Config) -> None:
         problems.append("retrieve.k must be at least 1")
     if cfg.retrieve.depth < cfg.retrieve.k:
         problems.append("retrieve.depth must be at least retrieve.k")
+    if cfg.context.max_tokens <= 0:
+        problems.append("context.max_tokens must be more than 0")
     if cfg.context.order != "rank" and not cfg.context.order.startswith("gold_at:"):
         problems.append("context.order must be 'rank' or 'gold_at:<position>'")
+    if not 0.0 <= cfg.context.relevance_threshold <= 1.0:
+        problems.append("context.relevance_threshold must be between 0.0 and 1.0")
+    if cfg.context.compression_target_tokens <= 0:
+        problems.append("context.compression_target_tokens must be more than 0")
+    if cfg.context.min_compression_budget < 0:
+        problems.append("context.min_compression_budget must be at least 0")
     if cfg.llm.max_tokens <= 0:
         problems.append("llm.max_tokens must be more than 0")
     if not 0 < cfg.clean.header_footer_min_share <= 1:

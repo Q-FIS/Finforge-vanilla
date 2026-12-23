@@ -202,6 +202,14 @@ class Passage:
     chunk: Chunk
     n_tokens: int  # counted with the LLM's tokenizer (not the embedding one)
     truncated: bool = False
+    compressed: bool = False
+    summary: str = ""  # non-empty when compressed=True; chunk.text stays unmodified
+    relevance_score: float | None = None  # set when evaluated for compression
+
+    @property
+    def content(self) -> str:
+        """The passage body included in <context>: summary if compressed, else chunk.text."""
+        return self.summary if self.compressed and self.summary else self.chunk.text
 
 
 @dataclass
