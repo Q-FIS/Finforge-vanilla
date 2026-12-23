@@ -14,6 +14,7 @@ dependencies = [
     "ranx",
     "pyyaml",
     "dacite",
+    "nltk>=3.10.4",
 ]
 
 [dependency-groups]
